@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>雙北交通底圖</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.1/dist/maplibre-gl.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.1/dist/maplibre-gl.js"></script>
+  <style>
+    body { margin: 0; background: #22262b; color: #edf2f6; font: 15px system-ui, sans-serif; }
+    #map { position: absolute; inset: 0; }
+    .toolbar { position: absolute; z-index: 1; top: 12px; left: 12px; right: 12px; width: fit-content;
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px;
+      border-radius: 8px; background: #14191feb; box-shadow: 0 2px 12px #0005; }
+    button, select { font: inherit; color: inherit; background: #29323c; border: 1px solid #697683;
+      padding: 6px 8px; border-radius: 5px; }
+    button:disabled, select:disabled { opacity: .55; }
+    #status { margin: 0; }
+  </style>
+</head>
+<body>
+  <main id="map" aria-label="雙北交通地圖"></main>
+  <div class="toolbar">
+    <label for="basemap">底圖</label>
+    <select id="basemap" disabled>
+      <option value="openfreemap">OpenFreeMap 深色向量</option>
+      <option value="emap">NLSC 通用電子地圖</option>
+      <option value="photo2">NLSC 正射影像</option>
+    </select>
+    <button id="theme" type="button" hidden disabled>切換深色</button>
+    <p id="status" role="status">載入地圖中…</p>
+  </div>
+  <script type="module">
+    import { createMap, setBasemap } from "./basemap.mjs";
+
+    const selector = document.querySelector("#basemap");
+    const theme = document.querySelector("#theme");
+    const status = document.querySelector("#status");
+    let darkRaster = false;
+
+    try {
+      const map = createMap(window.maplibregl);
+      function refresh() {
+        setBasemap(map, selector.value, darkRaster);
+        theme.hidden = selector.value === "openfreemap";
+        theme.textContent = darkRaster ? "切換淺色" : "切換深色";
+        status.textContent = "";
+      }
+
+      map.on("error", ({ sourceId, source }) => {
+        const failed = sourceId ?? source?.id;
+        if (!failed || failed === selector.value) {
+          status.textContent = "部分地圖資料載入失敗，請檢查網路或切換底圖。";
+        }
+      });
+
+      map.once("style.load", () => {
+        if (new URLSearchParams(location.search).has("verify")) {
+          map.addSource("verify-line", {type: "geojson", data: {
+            type: "LineString",
+            coordinates: [[121.490, 25.057], [121.515, 25.045], [121.535, 25.043], [121.566, 25.040]],
+          }});
+          map.addLayer({id: "verify-line", type: "line", source: "verify-line",
+            paint: {"line-width": 5, "line-color": "#ff583b"}});
+        }
+        selector.disabled = false;
+        theme.disabled = false;
+        refresh();
+      });
+
+      selector.addEventListener("change", refresh);
+      theme.addEventListener("click", () => {
+        darkRaster = !darkRaster;
+        refresh();
+      });
+    } catch {
+      status.textContent = "地圖無法啟動，請確認瀏覽器支援 WebGL 且可載入 MapLibre。";
+    }
+  </script>
+</body>
+</html>
