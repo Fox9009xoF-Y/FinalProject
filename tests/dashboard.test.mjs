@@ -33,6 +33,15 @@ test("公車及站牌彈窗保留方向，零秒與缺資料有不同顯示", ()
   ]), [["307 去程", "即將到站"], ["307 返程", "約 2 分鐘"], ["藍1 去程", "尚未發車"]]);
 });
 
+test("站牌轉成圖磚後仍可用字串 ID 找回原始 ETA", () => {
+  const { pointSourceData } = require("../frontend/app.js");
+  const stop = { type: "Feature", id: "taipei:6017", geometry: { type: "Point", coordinates: [121.5, 25] },
+    properties: { arrivals: [{ route_name: "307", eta_seconds: 90 }] } };
+  const source = pointSourceData({ type: "FeatureCollection", features: [stop] });
+  assert.deepEqual(source.features[0].properties, { id: "taipei:6017" });
+  assert.equal(stop.properties.arrivals[0].eta_seconds, 90);
+});
+
 test("看板提供三種底圖及明暗控制，並載入共用模組", () => {
   const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
   const app = readFileSync(new URL("../frontend/app.js", import.meta.url), "utf8");
