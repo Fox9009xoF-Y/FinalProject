@@ -1,0 +1,1720 @@
+{
+  "services": [
+    {
+      "station": "七張",
+      "line": "G",
+      "terminal": "七張",
+      "weekday": "23:57",
+      "holiday": "23:57"
+    },
+    {
+      "station": "七張",
+      "line": "G",
+      "terminal": "新店",
+      "weekday": "01:07",
+      "holiday": "01:07"
+    },
+    {
+      "station": "七張",
+      "line": "G",
+      "terminal": "松山",
+      "weekday": "00:03",
+      "holiday": "00:03"
+    },
+    {
+      "station": "三和國中",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "00:07",
+      "holiday": "00:07"
+    },
+    {
+      "station": "三和國中",
+      "line": "O",
+      "terminal": "蘆洲",
+      "weekday": "00:50",
+      "holiday": "00:50"
+    },
+    {
+      "station": "三民高中",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "00:03",
+      "holiday": "00:03"
+    },
+    {
+      "station": "三民高中",
+      "line": "O",
+      "terminal": "蘆洲",
+      "weekday": "00:54",
+      "holiday": "00:54"
+    },
+    {
+      "station": "三重",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "00:24",
+      "holiday": "00:24"
+    },
+    {
+      "station": "三重",
+      "line": "O",
+      "terminal": "迴龍",
+      "weekday": "00:55",
+      "holiday": "00:55"
+    },
+    {
+      "station": "三重國小",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "00:09",
+      "holiday": "00:09"
+    },
+    {
+      "station": "三重國小",
+      "line": "O",
+      "terminal": "蘆洲",
+      "weekday": "00:48",
+      "holiday": "00:48"
+    },
+    {
+      "station": "中山",
+      "line": "G",
+      "terminal": "新店",
+      "weekday": "00:46",
+      "holiday": "00:46"
+    },
+    {
+      "station": "中山",
+      "line": "G",
+      "terminal": "松山",
+      "weekday": "00:46",
+      "holiday": "00:46"
+    },
+    {
+      "station": "中山",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:43",
+      "holiday": "00:43"
+    },
+    {
+      "station": "中山",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "00:38",
+      "holiday": "00:38"
+    },
+    {
+      "station": "中山國中",
+      "line": "BR",
+      "terminal": "動物園",
+      "weekday": "00:30",
+      "holiday": "00:30"
+    },
+    {
+      "station": "中山國中",
+      "line": "BR",
+      "terminal": "南港展覽館",
+      "weekday": "00:40",
+      "holiday": "00:40"
+    },
+    {
+      "station": "中山國小",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "00:46",
+      "holiday": "00:46"
+    },
+    {
+      "station": "中山國小",
+      "line": "O",
+      "terminal": "蘆洲",
+      "weekday": "00:42",
+      "holiday": "00:42"
+    },
+    {
+      "station": "中山國小",
+      "line": "O",
+      "terminal": "迴龍",
+      "weekday": "00:45",
+      "holiday": "00:45"
+    },
+    {
+      "station": "中正紀念堂",
+      "line": "G",
+      "terminal": "新店",
+      "weekday": "00:54",
+      "holiday": "00:54"
+    },
+    {
+      "station": "中正紀念堂",
+      "line": "G",
+      "terminal": "松山",
+      "weekday": "00:23",
+      "holiday": "00:23"
+    },
+    {
+      "station": "中正紀念堂",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:48",
+      "holiday": "00:48"
+    },
+    {
+      "station": "中正紀念堂",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "00:32",
+      "holiday": "00:32"
+    },
+    {
+      "station": "丹鳳",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "00:03",
+      "holiday": "00:03"
+    },
+    {
+      "station": "丹鳳",
+      "line": "O",
+      "terminal": "迴龍",
+      "weekday": "01:06",
+      "holiday": "01:06"
+    },
+    {
+      "station": "亞東醫院",
+      "line": "BL",
+      "terminal": "南港展覽館",
+      "weekday": "00:10",
+      "holiday": "00:10"
+    },
+    {
+      "station": "亞東醫院",
+      "line": "BL",
+      "terminal": "頂埔",
+      "weekday": "01:05",
+      "holiday": "01:05"
+    },
+    {
+      "station": "信義安和",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:57",
+      "holiday": "00:57"
+    },
+    {
+      "station": "信義安和",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "00:07",
+      "holiday": "00:07"
+    },
+    {
+      "station": "先嗇宮",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "00:20",
+      "holiday": "00:20"
+    },
+    {
+      "station": "先嗇宮",
+      "line": "O",
+      "terminal": "迴龍",
+      "weekday": "00:57",
+      "holiday": "00:57"
+    },
+    {
+      "station": "內湖",
+      "line": "BR",
+      "terminal": "動物園",
+      "weekday": "00:11",
+      "holiday": "00:11"
+    },
+    {
+      "station": "內湖",
+      "line": "BR",
+      "terminal": "南港展覽館",
+      "weekday": "00:58",
+      "holiday": "00:58"
+    },
+    {
+      "station": "公館",
+      "line": "G",
+      "terminal": "新店",
+      "weekday": "00:59",
+      "holiday": "00:59"
+    },
+    {
+      "station": "公館",
+      "line": "G",
+      "terminal": "松山",
+      "weekday": "00:18",
+      "holiday": "00:18"
+    },
+    {
+      "station": "六張犁",
+      "line": "BR",
+      "terminal": "動物園",
+      "weekday": "00:42",
+      "holiday": "00:42"
+    },
+    {
+      "station": "六張犁",
+      "line": "BR",
+      "terminal": "南港展覽館",
+      "weekday": "00:12",
+      "holiday": "00:12"
+    },
+    {
+      "station": "劍南路",
+      "line": "BR",
+      "terminal": "動物園",
+      "weekday": "00:20",
+      "holiday": "00:20"
+    },
+    {
+      "station": "劍南路",
+      "line": "BR",
+      "terminal": "南港展覽館",
+      "weekday": "00:49",
+      "holiday": "00:49"
+    },
+    {
+      "station": "劍潭",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:33",
+      "holiday": "00:33"
+    },
+    {
+      "station": "劍潭",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "00:47",
+      "holiday": "00:47"
+    },
+    {
+      "station": "動物園",
+      "line": "BR",
+      "terminal": "南港展覽館",
+      "weekday": "00:00",
+      "holiday": "00:00"
+    },
+    {
+      "station": "北投",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:17",
+      "holiday": "00:17"
+    },
+    {
+      "station": "北投",
+      "line": "R",
+      "terminal": "新北投",
+      "weekday": "00:12",
+      "holiday": "00:12"
+    },
+    {
+      "station": "北投",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "01:02",
+      "holiday": "01:02"
+    },
+    {
+      "station": "北門",
+      "line": "G",
+      "terminal": "新店",
+      "weekday": "00:48",
+      "holiday": "00:48"
+    },
+    {
+      "station": "北門",
+      "line": "G",
+      "terminal": "松山",
+      "weekday": "00:44",
+      "holiday": "00:44"
+    },
+    {
+      "station": "南京三民",
+      "line": "G",
+      "terminal": "新店",
+      "weekday": "00:03",
+      "holiday": "00:03"
+    },
+    {
+      "station": "南京三民",
+      "line": "G",
+      "terminal": "松山",
+      "weekday": "00:54",
+      "holiday": "00:54"
+    },
+    {
+      "station": "南京復興",
+      "line": "BR",
+      "terminal": "動物園",
+      "weekday": "00:32",
+      "holiday": "00:32"
+    },
+    {
+      "station": "南京復興",
+      "line": "BR",
+      "terminal": "南港展覽館",
+      "weekday": "00:38",
+      "holiday": "00:38"
+    },
+    {
+      "station": "南京復興",
+      "line": "G",
+      "terminal": "新店",
+      "weekday": "00:42",
+      "holiday": "00:42"
+    },
+    {
+      "station": "南京復興",
+      "line": "G",
+      "terminal": "松山",
+      "weekday": "00:50",
+      "holiday": "00:50"
+    },
+    {
+      "station": "南勢角",
+      "line": "O",
+      "terminal": "蘆洲",
+      "weekday": "00:04",
+      "holiday": "00:04"
+    },
+    {
+      "station": "南勢角",
+      "line": "O",
+      "terminal": "迴龍",
+      "weekday": "00:00",
+      "holiday": "00:00"
+    },
+    {
+      "station": "南港",
+      "line": "BL",
+      "terminal": "南港展覽館",
+      "weekday": "01:07",
+      "holiday": "01:07"
+    },
+    {
+      "station": "南港",
+      "line": "BL",
+      "terminal": "頂埔",
+      "weekday": "00:12",
+      "holiday": "00:12"
+    },
+    {
+      "station": "南港展覽館",
+      "line": "BL",
+      "terminal": "頂埔",
+      "weekday": "00:00",
+      "holiday": "00:00"
+    },
+    {
+      "station": "南港展覽館",
+      "line": "BR",
+      "terminal": "動物園",
+      "weekday": "00:00",
+      "holiday": "00:00"
+    },
+    {
+      "station": "南港軟體園區",
+      "line": "BR",
+      "terminal": "動物園",
+      "weekday": "00:01",
+      "holiday": "00:01"
+    },
+    {
+      "station": "南港軟體園區",
+      "line": "BR",
+      "terminal": "南港展覽館",
+      "weekday": "01:07",
+      "holiday": "01:07"
+    },
+    {
+      "station": "古亭",
+      "line": "G",
+      "terminal": "新店",
+      "weekday": "00:56",
+      "holiday": "00:56"
+    },
+    {
+      "station": "古亭",
+      "line": "G",
+      "terminal": "松山",
+      "weekday": "00:21",
+      "holiday": "00:21"
+    },
+    {
+      "station": "古亭",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "00:58",
+      "holiday": "00:58"
+    },
+    {
+      "station": "古亭",
+      "line": "O",
+      "terminal": "蘆洲",
+      "weekday": "00:29",
+      "holiday": "00:29"
+    },
+    {
+      "station": "古亭",
+      "line": "O",
+      "terminal": "迴龍",
+      "weekday": "00:33",
+      "holiday": "00:33"
+    },
+    {
+      "station": "台北101/世貿",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:59",
+      "holiday": "00:59"
+    },
+    {
+      "station": "台北101/世貿",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "00:05",
+      "holiday": "00:05"
+    },
+    {
+      "station": "台北小巨蛋",
+      "line": "G",
+      "terminal": "新店",
+      "weekday": "00:05",
+      "holiday": "00:05"
+    },
+    {
+      "station": "台北小巨蛋",
+      "line": "G",
+      "terminal": "松山",
+      "weekday": "00:52",
+      "holiday": "00:52"
+    },
+    {
+      "station": "台北橋",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "00:28",
+      "holiday": "00:28"
+    },
+    {
+      "station": "台北橋",
+      "line": "O",
+      "terminal": "迴龍",
+      "weekday": "00:51",
+      "holiday": "00:51"
+    },
+    {
+      "station": "台北車站",
+      "line": "BL",
+      "terminal": "南港展覽館",
+      "weekday": "00:49",
+      "holiday": "00:49"
+    },
+    {
+      "station": "台北車站",
+      "line": "BL",
+      "terminal": "頂埔",
+      "weekday": "00:49",
+      "holiday": "00:49"
+    },
+    {
+      "station": "台北車站",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:45",
+      "holiday": "00:45"
+    },
+    {
+      "station": "台北車站",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "00:36",
+      "holiday": "00:36"
+    },
+    {
+      "station": "台大醫院",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:46",
+      "holiday": "00:46"
+    },
+    {
+      "station": "台大醫院",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "00:34",
+      "holiday": "00:34"
+    },
+    {
+      "station": "台電大樓",
+      "line": "G",
+      "terminal": "新店",
+      "weekday": "00:58",
+      "holiday": "00:58"
+    },
+    {
+      "station": "台電大樓",
+      "line": "G",
+      "terminal": "松山",
+      "weekday": "00:20",
+      "holiday": "00:20"
+    },
+    {
+      "station": "唭哩岸",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:21",
+      "holiday": "00:21"
+    },
+    {
+      "station": "唭哩岸",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "00:59",
+      "holiday": "00:59"
+    },
+    {
+      "station": "善導寺",
+      "line": "BL",
+      "terminal": "南港展覽館",
+      "weekday": "00:50",
+      "holiday": "00:50"
+    },
+    {
+      "station": "善導寺",
+      "line": "BL",
+      "terminal": "頂埔",
+      "weekday": "00:48",
+      "holiday": "00:48"
+    },
+    {
+      "station": "國父紀念館",
+      "line": "BL",
+      "terminal": "南港展覽館",
+      "weekday": "00:57",
+      "holiday": "00:57"
+    },
+    {
+      "station": "國父紀念館",
+      "line": "BL",
+      "terminal": "頂埔",
+      "weekday": "00:22",
+      "holiday": "00:22"
+    },
+    {
+      "station": "圓山",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:37",
+      "holiday": "00:37"
+    },
+    {
+      "station": "圓山",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "00:44",
+      "holiday": "00:44"
+    },
+    {
+      "station": "土城",
+      "line": "BL",
+      "terminal": "南港展覽館",
+      "weekday": "00:05",
+      "holiday": "00:05"
+    },
+    {
+      "station": "土城",
+      "line": "BL",
+      "terminal": "頂埔",
+      "weekday": "01:10",
+      "holiday": "01:10"
+    },
+    {
+      "station": "士林",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:30",
+      "holiday": "00:30"
+    },
+    {
+      "station": "士林",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "00:49",
+      "holiday": "00:49"
+    },
+    {
+      "station": "大坪林",
+      "line": "G",
+      "terminal": "新店",
+      "weekday": "01:06",
+      "holiday": "01:06"
+    },
+    {
+      "station": "大坪林",
+      "line": "G",
+      "terminal": "松山",
+      "weekday": "00:11",
+      "holiday": "00:11"
+    },
+    {
+      "station": "大安",
+      "line": "BR",
+      "terminal": "動物園",
+      "weekday": "00:37",
+      "holiday": "00:37"
+    },
+    {
+      "station": "大安",
+      "line": "BR",
+      "terminal": "南港展覽館",
+      "weekday": "00:33",
+      "holiday": "00:33"
+    },
+    {
+      "station": "大安",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:55",
+      "holiday": "00:55"
+    },
+    {
+      "station": "大安",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "00:25",
+      "holiday": "00:25"
+    },
+    {
+      "station": "大安森林公園",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:54",
+      "holiday": "00:54"
+    },
+    {
+      "station": "大安森林公園",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "00:27",
+      "holiday": "00:27"
+    },
+    {
+      "station": "大橋頭",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "00:31",
+      "holiday": "00:31"
+    },
+    {
+      "station": "大橋頭",
+      "line": "O",
+      "terminal": "蘆洲",
+      "weekday": "00:45",
+      "holiday": "00:45"
+    },
+    {
+      "station": "大橋頭",
+      "line": "O",
+      "terminal": "迴龍",
+      "weekday": "00:48",
+      "holiday": "00:48"
+    },
+    {
+      "station": "大湖公園",
+      "line": "BR",
+      "terminal": "動物園",
+      "weekday": "00:09",
+      "holiday": "00:09"
+    },
+    {
+      "station": "大湖公園",
+      "line": "BR",
+      "terminal": "南港展覽館",
+      "weekday": "01:00",
+      "holiday": "01:00"
+    },
+    {
+      "station": "大直",
+      "line": "BR",
+      "terminal": "動物園",
+      "weekday": "00:23",
+      "holiday": "00:23"
+    },
+    {
+      "station": "大直",
+      "line": "BR",
+      "terminal": "南港展覽館",
+      "weekday": "00:46",
+      "holiday": "00:46"
+    },
+    {
+      "station": "奇岩",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:19",
+      "holiday": "00:19"
+    },
+    {
+      "station": "奇岩",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "01:00",
+      "holiday": "01:00"
+    },
+    {
+      "station": "小南門",
+      "line": "G",
+      "terminal": "新店",
+      "weekday": "00:52",
+      "holiday": "00:52"
+    },
+    {
+      "station": "小南門",
+      "line": "G",
+      "terminal": "松山",
+      "weekday": "00:25",
+      "holiday": "00:25"
+    },
+    {
+      "station": "小碧潭",
+      "line": "G",
+      "terminal": "小碧潭",
+      "weekday": "00:09",
+      "holiday": "00:09"
+    },
+    {
+      "station": "市政府",
+      "line": "BL",
+      "terminal": "南港展覽館",
+      "weekday": "00:59",
+      "holiday": "00:59"
+    },
+    {
+      "station": "市政府",
+      "line": "BL",
+      "terminal": "頂埔",
+      "weekday": "00:21",
+      "holiday": "00:21"
+    },
+    {
+      "station": "府中",
+      "line": "BL",
+      "terminal": "南港展覽館",
+      "weekday": "00:12",
+      "holiday": "00:12"
+    },
+    {
+      "station": "府中",
+      "line": "BL",
+      "terminal": "頂埔",
+      "weekday": "01:03",
+      "holiday": "01:03"
+    },
+    {
+      "station": "廣慈/奉天宮",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "00:00",
+      "holiday": "00:00"
+    },
+    {
+      "station": "後山埤",
+      "line": "BL",
+      "terminal": "南港展覽館",
+      "weekday": "01:03",
+      "holiday": "01:03"
+    },
+    {
+      "station": "後山埤",
+      "line": "BL",
+      "terminal": "頂埔",
+      "weekday": "00:17",
+      "holiday": "00:17"
+    },
+    {
+      "station": "徐匯中學",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "00:05",
+      "holiday": "00:05"
+    },
+    {
+      "station": "徐匯中學",
+      "line": "O",
+      "terminal": "蘆洲",
+      "weekday": "00:52",
+      "holiday": "00:52"
+    },
+    {
+      "station": "復興崗",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:13",
+      "holiday": "00:13"
+    },
+    {
+      "station": "復興崗",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "01:06",
+      "holiday": "01:06"
+    },
+    {
+      "station": "忠孝復興",
+      "line": "BL",
+      "terminal": "南港展覽館",
+      "weekday": "00:54",
+      "holiday": "00:54"
+    },
+    {
+      "station": "忠孝復興",
+      "line": "BL",
+      "terminal": "頂埔",
+      "weekday": "00:44",
+      "holiday": "00:44"
+    },
+    {
+      "station": "忠孝復興",
+      "line": "BR",
+      "terminal": "動物園",
+      "weekday": "00:35",
+      "holiday": "00:35"
+    },
+    {
+      "station": "忠孝復興",
+      "line": "BR",
+      "terminal": "南港展覽館",
+      "weekday": "00:35",
+      "holiday": "00:35"
+    },
+    {
+      "station": "忠孝敦化",
+      "line": "BL",
+      "terminal": "南港展覽館",
+      "weekday": "00:56",
+      "holiday": "00:56"
+    },
+    {
+      "station": "忠孝敦化",
+      "line": "BL",
+      "terminal": "頂埔",
+      "weekday": "00:24",
+      "holiday": "00:24"
+    },
+    {
+      "station": "忠孝新生",
+      "line": "BL",
+      "terminal": "南港展覽館",
+      "weekday": "00:52",
+      "holiday": "00:52"
+    },
+    {
+      "station": "忠孝新生",
+      "line": "BL",
+      "terminal": "頂埔",
+      "weekday": "00:46",
+      "holiday": "00:46"
+    },
+    {
+      "station": "忠孝新生",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "00:52",
+      "holiday": "00:52"
+    },
+    {
+      "station": "忠孝新生",
+      "line": "O",
+      "terminal": "蘆洲",
+      "weekday": "00:35",
+      "holiday": "00:35"
+    },
+    {
+      "station": "忠孝新生",
+      "line": "O",
+      "terminal": "迴龍",
+      "weekday": "00:39",
+      "holiday": "00:39"
+    },
+    {
+      "station": "忠義",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:11",
+      "holiday": "00:11"
+    },
+    {
+      "station": "忠義",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "01:08",
+      "holiday": "01:08"
+    },
+    {
+      "station": "文德",
+      "line": "BR",
+      "terminal": "動物園",
+      "weekday": "00:13",
+      "holiday": "00:13"
+    },
+    {
+      "station": "文德",
+      "line": "BR",
+      "terminal": "南港展覽館",
+      "weekday": "00:56",
+      "holiday": "00:56"
+    },
+    {
+      "station": "新北投",
+      "line": "R",
+      "terminal": "北投",
+      "weekday": "00:02",
+      "holiday": "00:02"
+    },
+    {
+      "station": "新埔",
+      "line": "BL",
+      "terminal": "南港展覽館",
+      "weekday": "00:39",
+      "holiday": "00:39"
+    },
+    {
+      "station": "新埔",
+      "line": "BL",
+      "terminal": "頂埔",
+      "weekday": "00:59",
+      "holiday": "00:59"
+    },
+    {
+      "station": "新店",
+      "line": "G",
+      "terminal": "松山",
+      "weekday": "00:00",
+      "holiday": "00:00"
+    },
+    {
+      "station": "新店區公所",
+      "line": "G",
+      "terminal": "新店",
+      "weekday": "01:09",
+      "holiday": "01:09"
+    },
+    {
+      "station": "新店區公所",
+      "line": "G",
+      "terminal": "松山",
+      "weekday": "00:02",
+      "holiday": "00:02"
+    },
+    {
+      "station": "新莊",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "00:08",
+      "holiday": "00:08"
+    },
+    {
+      "station": "新莊",
+      "line": "O",
+      "terminal": "迴龍",
+      "weekday": "01:01",
+      "holiday": "01:01"
+    },
+    {
+      "station": "昆陽",
+      "line": "BL",
+      "terminal": "南港展覽館",
+      "weekday": "01:05",
+      "holiday": "01:05"
+    },
+    {
+      "station": "昆陽",
+      "line": "BL",
+      "terminal": "頂埔",
+      "weekday": "00:15",
+      "holiday": "00:15"
+    },
+    {
+      "station": "明德",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:26",
+      "holiday": "00:26"
+    },
+    {
+      "station": "明德",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "00:54",
+      "holiday": "00:54"
+    },
+    {
+      "station": "景安",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "01:05",
+      "holiday": "01:05"
+    },
+    {
+      "station": "景安",
+      "line": "O",
+      "terminal": "蘆洲",
+      "weekday": "00:06",
+      "holiday": "00:06"
+    },
+    {
+      "station": "景安",
+      "line": "O",
+      "terminal": "迴龍",
+      "weekday": "00:10",
+      "holiday": "00:10"
+    },
+    {
+      "station": "景美",
+      "line": "G",
+      "terminal": "新店",
+      "weekday": "01:04",
+      "holiday": "01:04"
+    },
+    {
+      "station": "景美",
+      "line": "G",
+      "terminal": "松山",
+      "weekday": "00:13",
+      "holiday": "00:13"
+    },
+    {
+      "station": "木柵",
+      "line": "BR",
+      "terminal": "動物園",
+      "weekday": "00:53",
+      "holiday": "00:53"
+    },
+    {
+      "station": "木柵",
+      "line": "BR",
+      "terminal": "南港展覽館",
+      "weekday": "00:01",
+      "holiday": "00:01"
+    },
+    {
+      "station": "東湖",
+      "line": "BR",
+      "terminal": "動物園",
+      "weekday": "00:03",
+      "holiday": "00:03"
+    },
+    {
+      "station": "東湖",
+      "line": "BR",
+      "terminal": "南港展覽館",
+      "weekday": "01:05",
+      "holiday": "01:05"
+    },
+    {
+      "station": "東門",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "00:54",
+      "holiday": "00:54"
+    },
+    {
+      "station": "東門",
+      "line": "O",
+      "terminal": "蘆洲",
+      "weekday": "00:32",
+      "holiday": "00:32"
+    },
+    {
+      "station": "東門",
+      "line": "O",
+      "terminal": "迴龍",
+      "weekday": "00:36",
+      "holiday": "00:36"
+    },
+    {
+      "station": "東門",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:52",
+      "holiday": "00:52"
+    },
+    {
+      "station": "東門",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "00:28",
+      "holiday": "00:28"
+    },
+    {
+      "station": "松山",
+      "line": "G",
+      "terminal": "新店",
+      "weekday": "00:00",
+      "holiday": "00:00"
+    },
+    {
+      "station": "松山機場",
+      "line": "BR",
+      "terminal": "動物園",
+      "weekday": "00:27",
+      "holiday": "00:27"
+    },
+    {
+      "station": "松山機場",
+      "line": "BR",
+      "terminal": "南港展覽館",
+      "weekday": "00:43",
+      "holiday": "00:43"
+    },
+    {
+      "station": "松江南京",
+      "line": "G",
+      "terminal": "新店",
+      "weekday": "00:44",
+      "holiday": "00:44"
+    },
+    {
+      "station": "松江南京",
+      "line": "G",
+      "terminal": "松山",
+      "weekday": "00:48",
+      "holiday": "00:48"
+    },
+    {
+      "station": "松江南京",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "00:50",
+      "holiday": "00:50"
+    },
+    {
+      "station": "松江南京",
+      "line": "O",
+      "terminal": "蘆洲",
+      "weekday": "00:38",
+      "holiday": "00:38"
+    },
+    {
+      "station": "松江南京",
+      "line": "O",
+      "terminal": "迴龍",
+      "weekday": "00:41",
+      "holiday": "00:41"
+    },
+    {
+      "station": "板橋",
+      "line": "BL",
+      "terminal": "南港展覽館",
+      "weekday": "00:36",
+      "holiday": "00:36"
+    },
+    {
+      "station": "板橋",
+      "line": "BL",
+      "terminal": "頂埔",
+      "weekday": "01:01",
+      "holiday": "01:01"
+    },
+    {
+      "station": "民權西路",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "00:44",
+      "holiday": "00:44"
+    },
+    {
+      "station": "民權西路",
+      "line": "O",
+      "terminal": "蘆洲",
+      "weekday": "00:44",
+      "holiday": "00:44"
+    },
+    {
+      "station": "民權西路",
+      "line": "O",
+      "terminal": "迴龍",
+      "weekday": "00:47",
+      "holiday": "00:47"
+    },
+    {
+      "station": "民權西路",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:40",
+      "holiday": "00:40"
+    },
+    {
+      "station": "民權西路",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "00:41",
+      "holiday": "00:41"
+    },
+    {
+      "station": "永安市場",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "01:04",
+      "holiday": "01:04"
+    },
+    {
+      "station": "永安市場",
+      "line": "O",
+      "terminal": "蘆洲",
+      "weekday": "00:08",
+      "holiday": "00:08"
+    },
+    {
+      "station": "永安市場",
+      "line": "O",
+      "terminal": "迴龍",
+      "weekday": "00:12",
+      "holiday": "00:12"
+    },
+    {
+      "station": "永寧",
+      "line": "BL",
+      "terminal": "南港展覽館",
+      "weekday": "00:03",
+      "holiday": "00:03"
+    },
+    {
+      "station": "永寧",
+      "line": "BL",
+      "terminal": "頂埔",
+      "weekday": "01:12",
+      "holiday": "01:12"
+    },
+    {
+      "station": "永春",
+      "line": "BL",
+      "terminal": "南港展覽館",
+      "weekday": "01:01",
+      "holiday": "01:01"
+    },
+    {
+      "station": "永春",
+      "line": "BL",
+      "terminal": "頂埔",
+      "weekday": "00:19",
+      "holiday": "00:19"
+    },
+    {
+      "station": "江子翠",
+      "line": "BL",
+      "terminal": "南港展覽館",
+      "weekday": "00:40",
+      "holiday": "00:40"
+    },
+    {
+      "station": "江子翠",
+      "line": "BL",
+      "terminal": "頂埔",
+      "weekday": "00:58",
+      "holiday": "00:58"
+    },
+    {
+      "station": "海山",
+      "line": "BL",
+      "terminal": "南港展覽館",
+      "weekday": "00:07",
+      "holiday": "00:07"
+    },
+    {
+      "station": "海山",
+      "line": "BL",
+      "terminal": "頂埔",
+      "weekday": "01:08",
+      "holiday": "01:08"
+    },
+    {
+      "station": "淡水",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:00",
+      "holiday": "00:00"
+    },
+    {
+      "station": "港墘",
+      "line": "BR",
+      "terminal": "動物園",
+      "weekday": "00:15",
+      "holiday": "00:15"
+    },
+    {
+      "station": "港墘",
+      "line": "BR",
+      "terminal": "南港展覽館",
+      "weekday": "00:54",
+      "holiday": "00:54"
+    },
+    {
+      "station": "石牌",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:24",
+      "holiday": "00:24"
+    },
+    {
+      "station": "石牌",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "00:55",
+      "holiday": "00:55"
+    },
+    {
+      "station": "科技大樓",
+      "line": "BR",
+      "terminal": "動物園",
+      "weekday": "00:39",
+      "holiday": "00:39"
+    },
+    {
+      "station": "科技大樓",
+      "line": "BR",
+      "terminal": "南港展覽館",
+      "weekday": "00:15",
+      "holiday": "00:15"
+    },
+    {
+      "station": "竹圍",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:06",
+      "holiday": "00:06"
+    },
+    {
+      "station": "竹圍",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "01:13",
+      "holiday": "01:13"
+    },
+    {
+      "station": "紅樹林",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:03",
+      "holiday": "00:03"
+    },
+    {
+      "station": "紅樹林",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "01:17",
+      "holiday": "01:17"
+    },
+    {
+      "station": "芝山",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:28",
+      "holiday": "00:28"
+    },
+    {
+      "station": "芝山",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "00:52",
+      "holiday": "00:52"
+    },
+    {
+      "station": "菜寮",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "00:26",
+      "holiday": "00:26"
+    },
+    {
+      "station": "菜寮",
+      "line": "O",
+      "terminal": "迴龍",
+      "weekday": "00:53",
+      "holiday": "00:53"
+    },
+    {
+      "station": "萬芳社區",
+      "line": "BR",
+      "terminal": "動物園",
+      "weekday": "00:52",
+      "holiday": "00:52"
+    },
+    {
+      "station": "萬芳社區",
+      "line": "BR",
+      "terminal": "南港展覽館",
+      "weekday": "00:02",
+      "holiday": "00:02"
+    },
+    {
+      "station": "萬芳醫院",
+      "line": "BR",
+      "terminal": "動物園",
+      "weekday": "00:49",
+      "holiday": "00:49"
+    },
+    {
+      "station": "萬芳醫院",
+      "line": "BR",
+      "terminal": "南港展覽館",
+      "weekday": "00:05",
+      "holiday": "00:05"
+    },
+    {
+      "station": "萬隆",
+      "line": "G",
+      "terminal": "新店",
+      "weekday": "01:02",
+      "holiday": "01:02"
+    },
+    {
+      "station": "萬隆",
+      "line": "G",
+      "terminal": "松山",
+      "weekday": "00:15",
+      "holiday": "00:15"
+    },
+    {
+      "station": "葫洲",
+      "line": "BR",
+      "terminal": "動物園",
+      "weekday": "00:05",
+      "holiday": "00:05"
+    },
+    {
+      "station": "葫洲",
+      "line": "BR",
+      "terminal": "南港展覽館",
+      "weekday": "01:03",
+      "holiday": "01:03"
+    },
+    {
+      "station": "蘆洲",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "00:00",
+      "holiday": "00:00"
+    },
+    {
+      "station": "行天宮",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "00:48",
+      "holiday": "00:48"
+    },
+    {
+      "station": "行天宮",
+      "line": "O",
+      "terminal": "蘆洲",
+      "weekday": "00:40",
+      "holiday": "00:40"
+    },
+    {
+      "station": "行天宮",
+      "line": "O",
+      "terminal": "迴龍",
+      "weekday": "00:43",
+      "holiday": "00:43"
+    },
+    {
+      "station": "西湖",
+      "line": "BR",
+      "terminal": "動物園",
+      "weekday": "00:18",
+      "holiday": "00:18"
+    },
+    {
+      "station": "西湖",
+      "line": "BR",
+      "terminal": "南港展覽館",
+      "weekday": "00:52",
+      "holiday": "00:52"
+    },
+    {
+      "station": "西門",
+      "line": "BL",
+      "terminal": "南港展覽館",
+      "weekday": "00:46",
+      "holiday": "00:46"
+    },
+    {
+      "station": "西門",
+      "line": "BL",
+      "terminal": "頂埔",
+      "weekday": "00:52",
+      "holiday": "00:52"
+    },
+    {
+      "station": "西門",
+      "line": "G",
+      "terminal": "新店",
+      "weekday": "00:50",
+      "holiday": "00:50"
+    },
+    {
+      "station": "西門",
+      "line": "G",
+      "terminal": "松山",
+      "weekday": "00:27",
+      "holiday": "00:27"
+    },
+    {
+      "station": "象山",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "01:01",
+      "holiday": "01:01"
+    },
+    {
+      "station": "象山",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "00:03",
+      "holiday": "00:03"
+    },
+    {
+      "station": "輔大",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "00:05",
+      "holiday": "00:05"
+    },
+    {
+      "station": "輔大",
+      "line": "O",
+      "terminal": "迴龍",
+      "weekday": "01:04",
+      "holiday": "01:04"
+    },
+    {
+      "station": "辛亥",
+      "line": "BR",
+      "terminal": "動物園",
+      "weekday": "00:47",
+      "holiday": "00:47"
+    },
+    {
+      "station": "辛亥",
+      "line": "BR",
+      "terminal": "南港展覽館",
+      "weekday": "00:07",
+      "holiday": "00:07"
+    },
+    {
+      "station": "迴龍",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "00:00",
+      "holiday": "00:00"
+    },
+    {
+      "station": "關渡",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:09",
+      "holiday": "00:09"
+    },
+    {
+      "station": "關渡",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "01:10",
+      "holiday": "01:10"
+    },
+    {
+      "station": "雙連",
+      "line": "R",
+      "terminal": "廣慈/奉天宮",
+      "weekday": "00:41",
+      "holiday": "00:41"
+    },
+    {
+      "station": "雙連",
+      "line": "R",
+      "terminal": "淡水",
+      "weekday": "00:40",
+      "holiday": "00:40"
+    },
+    {
+      "station": "頂埔",
+      "line": "BL",
+      "terminal": "南港展覽館",
+      "weekday": "00:00",
+      "holiday": "00:00"
+    },
+    {
+      "station": "頂溪",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "01:02",
+      "holiday": "01:02"
+    },
+    {
+      "station": "頂溪",
+      "line": "O",
+      "terminal": "蘆洲",
+      "weekday": "00:10",
+      "holiday": "00:10"
+    },
+    {
+      "station": "頂溪",
+      "line": "O",
+      "terminal": "迴龍",
+      "weekday": "00:15",
+      "holiday": "00:15"
+    },
+    {
+      "station": "頭前庄",
+      "line": "O",
+      "terminal": "南勢角",
+      "weekday": "00:17",
+      "holiday": "00:17"
+    },
+    {
+      "station": "頭前庄",
+      "line": "O",
+      "terminal": "迴龍",
+      "weekday": "00:59",
+      "holiday": "00:59"
+    },
+    {
+      "station": "麟光",
+      "line": "BR",
+      "terminal": "動物園",
+      "weekday": "00:44",
+      "holiday": "00:44"
+    },
+    {
+      "station": "麟光",
+      "line": "BR",
+      "terminal": "南港展覽館",
+      "weekday": "00:10",
+      "holiday": "00:10"
+    },
+    {
+      "station": "龍山寺",
+      "line": "BL",
+      "terminal": "南港展覽館",
+      "weekday": "00:44",
+      "holiday": "00:44"
+    },
+    {
+      "station": "龍山寺",
+      "line": "BL",
+      "terminal": "頂埔",
+      "weekday": "00:54",
+      "holiday": "00:54"
+    }
+  ],
+  "day_overrides": {}
+}

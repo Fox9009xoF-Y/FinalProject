@@ -1,0 +1,786 @@
+{
+  "station_types": {},
+  "segments": [
+    {
+      "line": "BL",
+      "from_station": "亞東醫院",
+      "to_station": "海山",
+      "seconds": 142
+    },
+    {
+      "line": "BL",
+      "from_station": "南港",
+      "to_station": "昆陽",
+      "seconds": 109
+    },
+    {
+      "line": "BL",
+      "from_station": "南港展覽館",
+      "to_station": "南港",
+      "seconds": 112
+    },
+    {
+      "line": "BL",
+      "from_station": "台北車站",
+      "to_station": "西門",
+      "seconds": 120
+    },
+    {
+      "line": "BL",
+      "from_station": "善導寺",
+      "to_station": "台北車站",
+      "seconds": 66
+    },
+    {
+      "line": "BL",
+      "from_station": "國父紀念館",
+      "to_station": "忠孝敦化",
+      "seconds": 71
+    },
+    {
+      "line": "BL",
+      "from_station": "土城",
+      "to_station": "永寧",
+      "seconds": 95
+    },
+    {
+      "line": "BL",
+      "from_station": "市政府",
+      "to_station": "國父紀念館",
+      "seconds": 77
+    },
+    {
+      "line": "BL",
+      "from_station": "府中",
+      "to_station": "亞東醫院",
+      "seconds": 102
+    },
+    {
+      "line": "BL",
+      "from_station": "後山埤",
+      "to_station": "永春",
+      "seconds": 76
+    },
+    {
+      "line": "BL",
+      "from_station": "忠孝復興",
+      "to_station": "忠孝新生",
+      "seconds": 90
+    },
+    {
+      "line": "BL",
+      "from_station": "忠孝敦化",
+      "to_station": "忠孝復興",
+      "seconds": 65
+    },
+    {
+      "line": "BL",
+      "from_station": "忠孝新生",
+      "to_station": "善導寺",
+      "seconds": 81
+    },
+    {
+      "line": "BL",
+      "from_station": "新埔",
+      "to_station": "板橋",
+      "seconds": 107
+    },
+    {
+      "line": "BL",
+      "from_station": "昆陽",
+      "to_station": "後山埤",
+      "seconds": 107
+    },
+    {
+      "line": "BL",
+      "from_station": "板橋",
+      "to_station": "府中",
+      "seconds": 67
+    },
+    {
+      "line": "BL",
+      "from_station": "永寧",
+      "to_station": "頂埔",
+      "seconds": 180
+    },
+    {
+      "line": "BL",
+      "from_station": "永春",
+      "to_station": "市政府",
+      "seconds": 87
+    },
+    {
+      "line": "BL",
+      "from_station": "江子翠",
+      "to_station": "新埔",
+      "seconds": 77
+    },
+    {
+      "line": "BL",
+      "from_station": "海山",
+      "to_station": "土城",
+      "seconds": 106
+    },
+    {
+      "line": "BL",
+      "from_station": "西門",
+      "to_station": "龍山寺",
+      "seconds": 110
+    },
+    {
+      "line": "BL",
+      "from_station": "龍山寺",
+      "to_station": "江子翠",
+      "seconds": 192
+    },
+    {
+      "line": "BR",
+      "from_station": "中山國中",
+      "to_station": "南京復興",
+      "seconds": 66
+    },
+    {
+      "line": "BR",
+      "from_station": "內湖",
+      "to_station": "文德",
+      "seconds": 78
+    },
+    {
+      "line": "BR",
+      "from_station": "六張犁",
+      "to_station": "麟光",
+      "seconds": 72
+    },
+    {
+      "line": "BR",
+      "from_station": "劍南路",
+      "to_station": "大直",
+      "seconds": 104
+    },
+    {
+      "line": "BR",
+      "from_station": "南京復興",
+      "to_station": "忠孝復興",
+      "seconds": 86
+    },
+    {
+      "line": "BR",
+      "from_station": "南港展覽館",
+      "to_station": "南港軟體園區",
+      "seconds": 78
+    },
+    {
+      "line": "BR",
+      "from_station": "南港軟體園區",
+      "to_station": "東湖",
+      "seconds": 85
+    },
+    {
+      "line": "BR",
+      "from_station": "大安",
+      "to_station": "科技大樓",
+      "seconds": 69
+    },
+    {
+      "line": "BR",
+      "from_station": "大湖公園",
+      "to_station": "內湖",
+      "seconds": 71
+    },
+    {
+      "line": "BR",
+      "from_station": "大直",
+      "to_station": "松山機場",
+      "seconds": 172
+    },
+    {
+      "line": "BR",
+      "from_station": "忠孝復興",
+      "to_station": "大安",
+      "seconds": 67
+    },
+    {
+      "line": "BR",
+      "from_station": "文德",
+      "to_station": "港墘",
+      "seconds": 72
+    },
+    {
+      "line": "BR",
+      "from_station": "木柵",
+      "to_station": "動物園",
+      "seconds": 67
+    },
+    {
+      "line": "BR",
+      "from_station": "東湖",
+      "to_station": "葫洲",
+      "seconds": 78
+    },
+    {
+      "line": "BR",
+      "from_station": "松山機場",
+      "to_station": "中山國中",
+      "seconds": 162
+    },
+    {
+      "line": "BR",
+      "from_station": "港墘",
+      "to_station": "西湖",
+      "seconds": 65
+    },
+    {
+      "line": "BR",
+      "from_station": "科技大樓",
+      "to_station": "六張犁",
+      "seconds": 122
+    },
+    {
+      "line": "BR",
+      "from_station": "萬芳社區",
+      "to_station": "木柵",
+      "seconds": 47
+    },
+    {
+      "line": "BR",
+      "from_station": "萬芳醫院",
+      "to_station": "萬芳社區",
+      "seconds": 99
+    },
+    {
+      "line": "BR",
+      "from_station": "葫洲",
+      "to_station": "大湖公園",
+      "seconds": 121
+    },
+    {
+      "line": "BR",
+      "from_station": "西湖",
+      "to_station": "劍南路",
+      "seconds": 110
+    },
+    {
+      "line": "BR",
+      "from_station": "辛亥",
+      "to_station": "萬芳醫院",
+      "seconds": 106
+    },
+    {
+      "line": "BR",
+      "from_station": "麟光",
+      "to_station": "辛亥",
+      "seconds": 141
+    },
+    {
+      "line": "G",
+      "from_station": "七張",
+      "to_station": "小碧潭",
+      "seconds": 203
+    },
+    {
+      "line": "G",
+      "from_station": "七張",
+      "to_station": "新店區公所",
+      "seconds": 81
+    },
+    {
+      "line": "G",
+      "from_station": "中山",
+      "to_station": "北門",
+      "seconds": 116
+    },
+    {
+      "line": "G",
+      "from_station": "中正紀念堂",
+      "to_station": "古亭",
+      "seconds": 87
+    },
+    {
+      "line": "G",
+      "from_station": "公館",
+      "to_station": "萬隆",
+      "seconds": 122
+    },
+    {
+      "line": "G",
+      "from_station": "北門",
+      "to_station": "西門",
+      "seconds": 86
+    },
+    {
+      "line": "G",
+      "from_station": "南京三民",
+      "to_station": "台北小巨蛋",
+      "seconds": 102
+    },
+    {
+      "line": "G",
+      "from_station": "南京復興",
+      "to_station": "松江南京",
+      "seconds": 92
+    },
+    {
+      "line": "G",
+      "from_station": "古亭",
+      "to_station": "台電大樓",
+      "seconds": 85
+    },
+    {
+      "line": "G",
+      "from_station": "台北小巨蛋",
+      "to_station": "南京復興",
+      "seconds": 84
+    },
+    {
+      "line": "G",
+      "from_station": "台電大樓",
+      "to_station": "公館",
+      "seconds": 79
+    },
+    {
+      "line": "G",
+      "from_station": "大坪林",
+      "to_station": "七張",
+      "seconds": 78
+    },
+    {
+      "line": "G",
+      "from_station": "小南門",
+      "to_station": "中正紀念堂",
+      "seconds": 76
+    },
+    {
+      "line": "G",
+      "from_station": "新店區公所",
+      "to_station": "新店",
+      "seconds": 111
+    },
+    {
+      "line": "G",
+      "from_station": "景美",
+      "to_station": "大坪林",
+      "seconds": 92
+    },
+    {
+      "line": "G",
+      "from_station": "松山",
+      "to_station": "南京三民",
+      "seconds": 138
+    },
+    {
+      "line": "G",
+      "from_station": "松江南京",
+      "to_station": "中山",
+      "seconds": 106
+    },
+    {
+      "line": "G",
+      "from_station": "萬隆",
+      "to_station": "景美",
+      "seconds": 89
+    },
+    {
+      "line": "G",
+      "from_station": "西門",
+      "to_station": "小南門",
+      "seconds": 83
+    },
+    {
+      "line": "O",
+      "from_station": "三和國中",
+      "to_station": "三重國小",
+      "seconds": 107
+    },
+    {
+      "line": "O",
+      "from_station": "三民高中",
+      "to_station": "徐匯中學",
+      "seconds": 92
+    },
+    {
+      "line": "O",
+      "from_station": "三重",
+      "to_station": "菜寮",
+      "seconds": 84
+    },
+    {
+      "line": "O",
+      "from_station": "三重國小",
+      "to_station": "大橋頭",
+      "seconds": 151
+    },
+    {
+      "line": "O",
+      "from_station": "中山國小",
+      "to_station": "行天宮",
+      "seconds": 96
+    },
+    {
+      "line": "O",
+      "from_station": "丹鳳",
+      "to_station": "輔大",
+      "seconds": 113
+    },
+    {
+      "line": "O",
+      "from_station": "先嗇宮",
+      "to_station": "三重",
+      "seconds": 142
+    },
+    {
+      "line": "O",
+      "from_station": "古亭",
+      "to_station": "頂溪",
+      "seconds": 187
+    },
+    {
+      "line": "O",
+      "from_station": "台北橋",
+      "to_station": "大橋頭",
+      "seconds": 127
+    },
+    {
+      "line": "O",
+      "from_station": "大橋頭",
+      "to_station": "民權西路",
+      "seconds": 72
+    },
+    {
+      "line": "O",
+      "from_station": "徐匯中學",
+      "to_station": "三和國中",
+      "seconds": 82
+    },
+    {
+      "line": "O",
+      "from_station": "忠孝新生",
+      "to_station": "東門",
+      "seconds": 136
+    },
+    {
+      "line": "O",
+      "from_station": "新莊",
+      "to_station": "頭前庄",
+      "seconds": 94
+    },
+    {
+      "line": "O",
+      "from_station": "景安",
+      "to_station": "南勢角",
+      "seconds": 97
+    },
+    {
+      "line": "O",
+      "from_station": "東門",
+      "to_station": "古亭",
+      "seconds": 208
+    },
+    {
+      "line": "O",
+      "from_station": "松江南京",
+      "to_station": "忠孝新生",
+      "seconds": 102
+    },
+    {
+      "line": "O",
+      "from_station": "民權西路",
+      "to_station": "中山國小",
+      "seconds": 72
+    },
+    {
+      "line": "O",
+      "from_station": "永安市場",
+      "to_station": "景安",
+      "seconds": 90
+    },
+    {
+      "line": "O",
+      "from_station": "菜寮",
+      "to_station": "台北橋",
+      "seconds": 97
+    },
+    {
+      "line": "O",
+      "from_station": "蘆洲",
+      "to_station": "三民高中",
+      "seconds": 111
+    },
+    {
+      "line": "O",
+      "from_station": "行天宮",
+      "to_station": "松江南京",
+      "seconds": 78
+    },
+    {
+      "line": "O",
+      "from_station": "輔大",
+      "to_station": "新莊",
+      "seconds": 137
+    },
+    {
+      "line": "O",
+      "from_station": "迴龍",
+      "to_station": "丹鳳",
+      "seconds": 168
+    },
+    {
+      "line": "O",
+      "from_station": "頂溪",
+      "to_station": "永安市場",
+      "seconds": 103
+    },
+    {
+      "line": "O",
+      "from_station": "頭前庄",
+      "to_station": "先嗇宮",
+      "seconds": 108
+    },
+    {
+      "line": "R",
+      "from_station": "中山",
+      "to_station": "台北車站",
+      "seconds": 68
+    },
+    {
+      "line": "R",
+      "from_station": "中正紀念堂",
+      "to_station": "東門",
+      "seconds": 175
+    },
+    {
+      "line": "R",
+      "from_station": "信義安和",
+      "to_station": "台北101/世貿",
+      "seconds": 83
+    },
+    {
+      "line": "R",
+      "from_station": "劍潭",
+      "to_station": "圓山",
+      "seconds": 114
+    },
+    {
+      "line": "R",
+      "from_station": "北投",
+      "to_station": "奇岩",
+      "seconds": 91
+    },
+    {
+      "line": "R",
+      "from_station": "北投",
+      "to_station": "新北投",
+      "seconds": 157
+    },
+    {
+      "line": "R",
+      "from_station": "台北101/世貿",
+      "to_station": "象山",
+      "seconds": 69
+    },
+    {
+      "line": "R",
+      "from_station": "台北車站",
+      "to_station": "台大醫院",
+      "seconds": 67
+    },
+    {
+      "line": "R",
+      "from_station": "台大醫院",
+      "to_station": "中正紀念堂",
+      "seconds": 95
+    },
+    {
+      "line": "R",
+      "from_station": "唭哩岸",
+      "to_station": "石牌",
+      "seconds": 109
+    },
+    {
+      "line": "R",
+      "from_station": "圓山",
+      "to_station": "民權西路",
+      "seconds": 90
+    },
+    {
+      "line": "R",
+      "from_station": "士林",
+      "to_station": "劍潭",
+      "seconds": 101
+    },
+    {
+      "line": "R",
+      "from_station": "大安",
+      "to_station": "信義安和",
+      "seconds": 90
+    },
+    {
+      "line": "R",
+      "from_station": "大安森林公園",
+      "to_station": "大安",
+      "seconds": 74
+    },
+    {
+      "line": "R",
+      "from_station": "奇岩",
+      "to_station": "唭哩岸",
+      "seconds": 75
+    },
+    {
+      "line": "R",
+      "from_station": "復興崗",
+      "to_station": "北投",
+      "seconds": 135
+    },
+    {
+      "line": "R",
+      "from_station": "忠義",
+      "to_station": "復興崗",
+      "seconds": 117
+    },
+    {
+      "line": "R",
+      "from_station": "明德",
+      "to_station": "芝山",
+      "seconds": 79
+    },
+    {
+      "line": "R",
+      "from_station": "東門",
+      "to_station": "大安森林公園",
+      "seconds": 75
+    },
+    {
+      "line": "R",
+      "from_station": "民權西路",
+      "to_station": "雙連",
+      "seconds": 60
+    },
+    {
+      "line": "R",
+      "from_station": "淡水",
+      "to_station": "紅樹林",
+      "seconds": 175
+    },
+    {
+      "line": "R",
+      "from_station": "石牌",
+      "to_station": "明德",
+      "seconds": 63
+    },
+    {
+      "line": "R",
+      "from_station": "竹圍",
+      "to_station": "關渡",
+      "seconds": 150
+    },
+    {
+      "line": "R",
+      "from_station": "紅樹林",
+      "to_station": "竹圍",
+      "seconds": 142
+    },
+    {
+      "line": "R",
+      "from_station": "芝山",
+      "to_station": "士林",
+      "seconds": 94
+    },
+    {
+      "line": "R",
+      "from_station": "象山",
+      "to_station": "廣慈/奉天宮",
+      "seconds": 150
+    },
+    {
+      "line": "R",
+      "from_station": "關渡",
+      "to_station": "忠義",
+      "seconds": 80
+    },
+    {
+      "line": "R",
+      "from_station": "雙連",
+      "to_station": "中山",
+      "seconds": 62
+    },
+    {
+      "line": "Y",
+      "from_station": "中原",
+      "to_station": "橋和",
+      "seconds": 72
+    },
+    {
+      "line": "Y",
+      "from_station": "中和",
+      "to_station": "景安",
+      "seconds": 194
+    },
+    {
+      "line": "Y",
+      "from_station": "十四張",
+      "to_station": "大坪林",
+      "seconds": 145
+    },
+    {
+      "line": "Y",
+      "from_station": "幸福",
+      "to_station": "頭前庄",
+      "seconds": 95
+    },
+    {
+      "line": "Y",
+      "from_station": "新北產業園區",
+      "to_station": "幸福",
+      "seconds": 135
+    },
+    {
+      "line": "Y",
+      "from_station": "新埔民生",
+      "to_station": "板橋",
+      "seconds": 191
+    },
+    {
+      "line": "Y",
+      "from_station": "景安",
+      "to_station": "景平",
+      "seconds": 84
+    },
+    {
+      "line": "Y",
+      "from_station": "景平",
+      "to_station": "秀朗橋",
+      "seconds": 79
+    },
+    {
+      "line": "Y",
+      "from_station": "板新",
+      "to_station": "中原",
+      "seconds": 111
+    },
+    {
+      "line": "Y",
+      "from_station": "板橋",
+      "to_station": "板新",
+      "seconds": 153
+    },
+    {
+      "line": "Y",
+      "from_station": "橋和",
+      "to_station": "中和",
+      "seconds": 104
+    },
+    {
+      "line": "Y",
+      "from_station": "秀朗橋",
+      "to_station": "十四張",
+      "seconds": 111
+    },
+    {
+      "line": "Y",
+      "from_station": "頭前庄",
+      "to_station": "新埔民生",
+      "seconds": 143
+    }
+  ],
+  "transfers": []
+}
