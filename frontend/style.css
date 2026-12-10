@@ -1,0 +1,70 @@
+:root {
+  color-scheme: dark;
+  --ink: #e5edef;
+  --muted: #aabcc2;
+  --panel: #182126;
+  --field: #202c32;
+  --stroke: #36474f;
+  --accent: #87eac5;
+  font: 15px/1.5 system-ui, "Microsoft JhengHei", sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--ink); background: #121a1e; }
+[hidden] { display: none !important; }
+.top { display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; align-items: baseline;
+  padding: 1.05rem 1.4rem; border-bottom: 1px solid var(--stroke); }
+.top h1 { font-size: clamp(1.15rem, 2.2vw, 1.5rem); margin: 0; font-weight: 700; }
+.top p, .muted { margin: .25rem 0 0; color: var(--muted); font-size: .86rem; }
+.dashboard { display: grid; grid-template-columns: minmax(265px, 330px) minmax(0, 1fr); min-height: calc(100dvh - 68px); }
+.sidebar { padding: 0 1.15rem; background: var(--panel); border-right: 1px solid var(--stroke); }
+.sidebar section { padding: 1rem 0; }
+.sidebar section + section { border-top: 1px solid var(--stroke); }
+h2 { margin: 0 0 .65rem; font-size: .95rem; }
+.scenario-buttons, form { display: grid; gap: .45rem; }
+button, input, select { font: inherit; }
+button { padding: .46rem .62rem; color: var(--ink); background: var(--field); border: 1px solid var(--stroke); border-radius: .35rem; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .52; cursor: default; }
+button[aria-pressed="true"], .primary { color: #142c24; background: var(--accent); border-color: var(--accent); font-weight: 650; }
+.scenario-buttons button { text-align: left; }
+input, select { color: var(--ink); background: var(--field); border: 1px solid var(--stroke); border-radius: .3rem; padding: .35rem .55rem; width: 100%; }
+input[type="range"] { accent-color: var(--accent); padding: 0; }
+:focus-visible { outline: 2px solid #9ae9ff; outline-offset: 2px; }
+.replay-controls { display: flex; justify-content: space-between; gap: .4rem; align-items: center; }
+.replay-controls button { white-space: nowrap; font-size: .8rem; }
+form label { display: grid; gap: .22rem; font-size: .85rem; }
+fieldset { margin: 0; min-width: 0; display: grid; gap: .4rem; border: 1px solid var(--stroke); }
+form .primary { margin-top: .35rem; }
+#advice-result:not(:empty) { margin-top: .75rem; padding: .7rem; background: var(--field); border-radius: .35rem; font-size: .82rem; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: .2rem .6rem; margin: .45rem 0 0; }
+dd { margin: 0; }
+.risk { font-weight: 650; }
+.risk-green { color: #6cf3a3; }
+.risk-yellow { color: #ffd169; }
+.risk-red, .risk-unavailable { color: #ff9393; }
+.map-panel { min-height: 570px; position: relative; background: #20282d; }
+#map { position: absolute; inset: 0; }
+.basemap-controls { position: absolute; top: .85rem; left: .85rem; display: flex; flex-wrap: wrap;
+  align-items: center; gap: .4rem; max-width: calc(100% - 1.7rem); padding: .45rem;
+  border: 1px solid var(--stroke); border-radius: .45rem; background: #152025ed; font-size: .8rem; }
+.basemap-controls select { width: auto; max-width: 100%; }
+.map-legend { position: absolute; top: .85rem; right: .85rem; width: 205px; padding: .7rem .75rem;
+  border: 1px solid var(--stroke); border-radius: .45rem; background: #152025ed; font-size: .77rem; }
+.legend-title { font-weight: 650; }
+.gradient { height: .42rem; border-radius: 1rem; background: linear-gradient(90deg, #f06262, #ffd169, #64dc90); margin-top: .35rem; }
+.speed-labels, .bike-legend { display: flex; justify-content: space-between; margin-top: .32rem; align-items: center; }
+.bike-legend { justify-content: flex-start; gap: .3rem; }
+.dot { width: .55rem; height: .55rem; border-radius: 50%; background: #6cf3a3; display: inline-block; }
+.dot.gray { background: #858b91; margin-left: .35rem; }
+.map-legend button { margin-top: .45rem; font-size: .76rem; }
+#map-status:not(:empty) { position: absolute; bottom: 1.4rem; left: .85rem;
+  padding: .35rem .6rem; margin: 0; background: #152025ed; border-radius: .3rem; font-size: .85rem; }
+.maplibregl-popup-content { color: #152025; }
+@media (max-width: 950px) {
+  .map-legend { top: 5.4rem; }
+}
+@media (max-width: 730px) {
+  .dashboard { grid-template-columns: 1fr; }
+  .sidebar { border-right: 0; border-top: 1px solid var(--stroke); grid-row: 2; }
+  .map-panel { min-height: 55dvh; }
+}

@@ -1,5 +1,7 @@
 # 實作計畫
 
+- [x] Windows 看板啟動。雙擊根目錄的 `啟動網站.cmd`，由 `launch_website.py` 啟動 Uvicorn 並在就緒後開啟瀏覽器。使用 Python 3.12；首次若缺後端套件，執行 `python -m pip install fastapi==0.116.1 uvicorn==0.35.0`。網站使用期間保留命令視窗，按 Ctrl+C 停止。啟動測試及全量自動回歸已通過，實機驗收狀態見 TEST.md。捷運站點及出口圖層另一步處理。
+
 - [x] 第一步｜免費底圖與地圖操作。先用 Node 的測試驗證圖磚樣式、署名、路橋水系、單一圖層可見性、主題切換、疊圖保留及互動設定，再建置最小 MapLibre 頁面。執行 `node --test tests/basemap.test.mjs` 並依 VERIFY.md 在瀏覽器驗收。
   - 已新增 `basemap.style.json`、`basemap.mjs` 與 `index.html`。預設採 OpenFreeMap 深色向量，NLSC 兩種底圖可使用同一顆按鈕切換原色與深色。驗收公車線可透過 `/?verify=1` 顯示。
   - 四項自動測試及 Windows Chrome 暫存單頁的實機操作通過。使用者在下一輪確認第一步驗收完成，細節見 TEST.md。
@@ -12,6 +14,19 @@
 - [ ] 第三步｜臺北捷運整合。先以固定站點及時間測試步行路網出口選擇、進站及換線時間、末班車邊界與跨日、替代交通及營運中斷，再建立 `mrt_module.py` 與三份空白資料。以 `python -m unittest discover -s tests -p "test_mrt_module.py" -v` 驗證。
   - 已建立出口與時間查詢、末班車風險及營運狀態介面。資料格式、載入方式及驗收指令見 MRT.md。
   - 捷運 8 項自動測試、既有 9 項回歸測試及三份空白資料載入檢查通過。官方時刻快照、Valhalla 實際步行路網及即時狀態／夜間公車來源待驗證。
+- [ ] 第四步｜雙北轉乘卡關看板骨架。先建立公車及 YouBike 正規化、3 分鐘視窗、ETA、庫存與省時邊界、ASGI 快取 API、回放及前端情境測試，再新增後端與前端程式。依 VERIFY.md 的 W1–W4 驗收並重跑先前測試。
+  - 補做回放滑桿只有一筆快照、即時位置，以及縮放按鈕與目前可見圖層一致的回歸測試。先執行 `node --test tests/dashboard.test.mjs` 確認新增案例失敗。
+  - 區段可以只在走廊結束站填 `corridor_ids`。先測試中途未標註站、明確空陣列與尾端無標註站，確認 1.3 倍只用於已標記的卡關區段，並核對既有 5 分鐘邊界案例。
+  - 臺北與新北的公車 GPS、ETA 和路線 ID 是不同發布入口。補測雙來源合併，以及任一城市 GPS 中斷時保留另一城的樣本並在來源狀態回報中斷。
+  - 補測 `route_ids.json` 可擴充過濾範圍。正式公車路線仍由使用者的走廊和站序資料決定，空白模板不預填路線對照。
+  - [x] 看板程式與自動測試。兩市公車來源分開更新，再合併至快取。歷史滑桿位置 0 為即時，其餘位置對應各快照。縮放按鈕依目前情境的可見資料啟用。
+  - 在 Python 3.12 環境執行 `python -m pip install --index-url https://pypi.org/simple fastapi==0.116.1 uvicorn==0.35.0`。從專案根目錄執行 `python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000`，以瀏覽器開啟 `http://127.0.0.1:8000/`。全量 Python 回歸另需 `requirements-routing.txt`。
+  - 全量回歸執行 `python -m unittest discover -s tests -p "test_*.py" -v` 及 `node --test tests/basemap.test.mjs tests/dashboard.test.mjs`。Windows 沙箱的非同步測試使用程序內事件迴圈，細節見 TEST.md。
+  - W1 已用兩市官方快照驗證欄位及正規化。W2、W3 的正式走廊與替代路線快照，以及 W4 的正式 HTTP 入口驗收仍待執行。看板的走廊、站序、替代路線和回放檔保留空白範本。
+  - 補上看板的原有底圖控制。先測三種底圖的 UI、共用模組的 HTTP 入口，以及切換底圖與主題時保留交通圖層，再接回既有地圖切換邏輯。執行 `node --test tests/basemap.test.mjs tests/dashboard.test.mjs`。
+  - [x] 看板地圖左上角已接回底圖選單和 NLSC 明暗按鈕。共用切換模組放在 `frontend/basemap.mjs`，原底圖頁也沿用這個模組。執行中的 FastAPI 可直接從靜態目錄載入。已在 `http://127.0.0.1:8000/` 實測切換及即時站點保留。
+  - 新北 YouBike 的市府 API 發生連線錯誤時，補測以營運方公開資料替代。驗證新北的行政區與站號、借還庫存、更新時間，以及市府 API 正常時優先使用原資料。
+  - [x] 已加入新北 YouBike 營運方備援。Chrome 取得公開 JSON 後，以同一後端解析路徑驗證 1,633 個新北站點。重新啟動既有 Uvicorn 程序後才會讀取更新的 Python 程式。正式 `/api/live` 啟用備援後的連續輪詢待驗。
 
 ### 第三步補充：匯入捷運出口
 
@@ -35,11 +50,3 @@ python import_mrt_timetable.py $lastTrainCsv.FullName $stationCodesCsv.FullName 
 $travelCsv = Get-ChildItem -LiteralPath '捷運資料' -File -Filter '*1150830*.csv'
 python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.json'
 ```
-
-### 雙北 YouBike 整合
-
-- [x] 沿用 `Youbike` 擷取程式。驗證兩市快照與欄位轉換、錯誤時保留上一份快照、站點識別與資料時效、地圖切換底圖時保留車站圖層，以及捷運替代方案的借還狀態。
-- 依序執行 `python -m unittest discover -s tests -p "test_*.py" -v`、`node --test tests/*.test.mjs` 與 VERIFY.md 的既有項目，記錄實機與自動測試結果。
-
-- 雙北擷取分目錄保留原始及歷史資料，從同一批站點產出圖台 GeoJSON 和路網 CSV。紅級及捷運中斷情境共用 GeoJSON，確認借車站與還車站的即時狀態。
-- 執行 `python youbike_integration.py --watch` 後，另執行 `python -m http.server 8000 --bind 127.0.0.1`。用 `--from-snapshots` 可從既有快照離線重建。即時連線、瀏覽器及 Valhalla 實機項目仍待驗收，詳見 TEST.md。

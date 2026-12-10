@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>雙北轉乘卡關看板</title>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <h1>雙北轉乘卡關看板</h1>
+    <p id="snapshot-status" class="muted" role="status">讀取即時快取…</p>
+  </header>
+  <main class="dashboard">
+    <aside class="sidebar" aria-label="情境與轉乘查詢">
+      <section>
+        <h2>交通情境</h2>
+        <div id="scenario-buttons" class="scenario-buttons">
+          <button type="button" id="morning" aria-pressed="true">早尖峰跨橋進城卡關模式</button>
+          <button type="button" id="parallel" aria-pressed="false">全天候幹道平行替代模式</button>
+          <button type="button" id="night" aria-pressed="false">深夜捷運末班車保命模式</button>
+        </div>
+        <p id="scenario-info" class="muted"></p>
+      </section>
+      <section>
+        <h2><label for="replay-slider">歷史塞車時間軸</label></h2>
+        <input id="replay-slider" type="range" min="0" max="0" value="0" disabled>
+        <div class="replay-controls">
+          <output id="replay-caption" for="replay-slider" class="muted">讀取快照清單…</output>
+          <button id="resume-live" type="button" disabled>回到即時</button>
+        </div>
+      </section>
+      <section>
+        <h2>途中轉乘查詢</h2>
+        <form id="advice-form">
+          <label>公車路線 <input name="route" placeholder="例如 307" required></label>
+          <label>公車方向 <select name="direction"><option value="0">去程</option><option value="1">返程</option></select></label>
+          <label>目前站牌 <input name="current_stop" placeholder="站牌 ID 或名稱" required></label>
+          <label>目的地捷運站 <input name="mrt_station" placeholder="站名" required></label>
+          <fieldset id="night-fields" hidden disabled>
+            <legend>末班車方向</legend>
+            <label>捷運路線 <input name="mrt_line" placeholder="例如 G" required></label>
+            <label>捷運終點 <input name="mrt_terminal" placeholder="例如 新店" required></label>
+          </fieldset>
+          <button id="request-advice" type="submit" class="primary">比較轉乘方案</button>
+        </form>
+        <div id="advice-result" aria-live="polite"></div>
+      </section>
+    </aside>
+    <section class="map-panel" aria-label="雙北地圖">
+      <div id="map"></div>
+      <div class="basemap-controls">
+        <label for="basemap">底圖</label>
+        <select id="basemap" disabled>
+          <option value="openfreemap">OpenFreeMap 深色向量</option>
+          <option value="emap">NLSC 通用電子地圖</option>
+          <option value="photo2">NLSC 正射影像</option>
+        </select>
+        <button id="basemap-theme" type="button" hidden disabled>切換深色</button>
+      </div>
+      <div class="map-legend">
+        <div class="legend-title">公車走廊時速</div>
+        <div class="gradient" aria-hidden="true"></div>
+        <div class="speed-labels"><span>≤5 km/h</span><span>15</span><span>≥30</span></div>
+        <div class="bike-legend"><i class="dot" aria-hidden="true"></i>可借 ≥3 <i class="dot gray" aria-hidden="true"></i>不足／待更新</div>
+        <button id="fit-data" type="button" disabled>縮放至資料範圍</button>
+      </div>
+      <p id="map-status" role="status"></p>
+    </section>
+  </main>
+</body>
+</html>

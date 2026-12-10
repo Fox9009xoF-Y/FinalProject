@@ -310,7 +310,7 @@ class ValhallaWalkingRouter:
             raise WalkingRoutingError("Valhalla 步行 API 無法連線或回應無效") from error
 
 
-def alternative_actions(origin, destination, night_bus_lookup, now=None):
+def alternative_actions(origin, destination, night_bus_lookup):
     routes = None
     lookup_status = "pending"
     if night_bus_lookup is not None:
@@ -319,14 +319,10 @@ def alternative_actions(origin, destination, night_bus_lookup, now=None):
             lookup_status = "checked"
         except (OSError, RuntimeError, ValueError, TypeError):
             lookup_status = "unavailable"
-    availability = {"availability": "unverified"}
-    if now is not None:
-        from youbike_integration import lookup_availability
-        availability = lookup_availability(origin, destination, now)
     return {
         "youbike": {
             "action": "提前改騎 YouBike 直達目的地",
-            **availability,
+            "availability": "unverified",
             "origin": origin,
             "destination": destination,
         },
@@ -370,7 +366,7 @@ def check_last_train_risk(network, *, now, bus_arrival, origin, station, line, t
             blocked_segments=[{"line": s.line, "from_station": s.from_station, "to_station": s.to_station}
                               for s in blocked],
             mode_weights={mode: 1.5 for mode in ("bus", "youbike") if mode in parallel_modes},
-            alternatives=alternative_actions(origin, destination, night_bus_lookup, now),
+            alternatives=alternative_actions(origin, destination, night_bus_lookup),
         )
     last_train = network.last_departure(now, station, line, terminal)
     if last_train is None:
@@ -401,4 +397,4 @@ def check_last_train_risk(network, *, now, bus_arrival, origin, station, line, t
         return risk_result("yellow", f"極限衝刺警示｜最近出口 {entry.exit_id}（{entry.name}）",
                            "time_margin", **details)
     return risk_result("red", "確定錯過末班車", "time_margin",
-                       alternatives=alternative_actions(origin, destination, night_bus_lookup, now), **details)
+                       alternatives=alternative_actions(origin, destination, night_bus_lookup), **details)
