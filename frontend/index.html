@@ -60,6 +60,12 @@
         <button id="basemap-theme" type="button" hidden disabled>切換深色</button>
       </div>
       <div class="map-legend">
+        <fieldset class="point-layers">
+          <legend>點位圖層</legend>
+          <label><input id="layer-bus_vehicles" type="checkbox" checked disabled><i class="dot bus" aria-hidden="true"></i>即時公車</label>
+          <label><input id="layer-bus_stops" type="checkbox" checked disabled><i class="dot stop" aria-hidden="true"></i>公車站牌</label>
+          <label><input id="layer-youbike" type="checkbox" checked disabled><i class="dot" aria-hidden="true"></i>YouBike</label>
+        </fieldset>
         <div class="legend-title">公車走廊時速</div>
         <div class="gradient" aria-hidden="true"></div>
         <div class="speed-labels"><span>≤5 km/h</span><span>15</span><span>≥30</span></div>
