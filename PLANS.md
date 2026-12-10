@@ -1,5 +1,7 @@
 # 實作計畫
 
+- [ ] 第四步補充｜圖台即時點位。先測單輪資料共用、附屬公車路線名稱、依實體站位彙整路線及方向、即時 API 快取，以及三種點位獨立開關和彈窗格式。更新後重跑全量 Python 與 Node 測試。
+
 - [x] 第四步補充｜獨立執行的雙北公車即時資料採集。先測兩市 GPS 和 ETA gzip、全路線採集、同站同路線同方向的最早到站秒數、未提供預估的狀態、個別來源失敗，以及 45 秒輪詢間隔。執行 `python -m unittest discover -s tests -p "test_collect_bus.py" -v`。
   - 從專案根目錄執行 `python collect_bus.py`，使用 Python 3.12，無須另外安裝套件。啟動後立即採集，每 45 秒將雙北 GPS、ETA 與來源狀態加寫到 `bus_snapshots.jsonl`，按 Ctrl+C 停止。使用 `--output 路徑` 可指定輸出位置，使用 `--once` 可只採集一輪。
   - 快照依城市分成 `vehicles` 和 `stop_etas`。GPS 保留來源車號、定位時間及經緯度。ETA 按路線、站牌與方向分組，`eta_seconds` 為最短的非負預估秒數，沒有秒數時填 `null` 並保留來源資料。獨立採集不套用看板的路線篩選。來源失敗時記錄錯誤，下一輪會再次擷取。
