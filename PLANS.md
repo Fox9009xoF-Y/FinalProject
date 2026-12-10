@@ -1,5 +1,7 @@
 # 實作計畫
 
+- [ ] 第四步補充｜獨立執行的雙北公車即時資料採集。先測兩市 GPS 和 ETA gzip、全路線採集、同站同路線同方向的最早到站秒數、未提供預估的狀態、個別來源失敗，以及 45 秒輪詢間隔。執行 `python -m unittest discover -s tests -p "test_collect_bus.py" -v`。
+
 - [x] Windows 看板啟動。雙擊根目錄的 `啟動網站.cmd`，由 `launch_website.py` 啟動 Uvicorn 並在就緒後開啟瀏覽器。使用 Python 3.12；首次若缺後端套件，執行 `python -m pip install fastapi==0.116.1 uvicorn==0.35.0`。網站使用期間保留命令視窗，按 Ctrl+C 停止。啟動測試及全量自動回歸已通過，實機驗收狀態見 TEST.md。捷運站點及出口圖層另一步處理。
 
 - [x] 第一步｜免費底圖與地圖操作。先用 Node 的測試驗證圖磚樣式、署名、路橋水系、單一圖層可見性、主題切換、疊圖保留及互動設定，再建置最小 MapLibre 頁面。執行 `node --test tests/basemap.test.mjs` 並依 VERIFY.md 在瀏覽器驗收。
