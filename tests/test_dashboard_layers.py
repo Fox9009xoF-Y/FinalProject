@@ -6,6 +6,19 @@ from test_dashboard import BASE, bus_row, get_json
 
 
 class DashboardLayersTests(unittest.IsolatedAsyncioTestCase):
+    async def test_first_snapshot_is_ready_when_server_starts(self):
+        from backend.fetcher import FeedSample
+        from backend.main import create_app
+
+        async def collect():
+            return {"taipei": FeedSample([])}
+
+        app = create_app(collector=collect, clock=lambda: BASE, corridors=[],
+                         patterns=[], candidates=[], replay_snapshots=[])
+        async with app.router.lifespan_context(app):
+            _, snapshot = await get_json(app, "/api/live", "")
+            self.assertEqual(snapshot["timestamp"], BASE.isoformat())
+
     async def test_live_api_uses_shared_feeds_and_stop_directions(self):
         from backend.main import create_app
 
