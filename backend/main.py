@@ -19,7 +19,7 @@ from .routing_engine import POLL_INTERVAL_SECONDS, TrafficHistory, advise, colle
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(__file__).resolve().parent / "data"
 FRONTEND = ROOT / "frontend"
-FEEDS = ("buses", "etas", "taipei", "new_taipei")
+FEEDS = ("buses", "etas", "taipei", "new_taipei", "bus_vehicles", "bus_stops")
 FRESHNESS = timedelta(seconds=POLL_INTERVAL_SECONDS * 3)
 LOGGER = logging.getLogger(__name__)
 
@@ -80,9 +80,18 @@ class LiveCache:
                 bikes.append({**feature, "properties": {**props, "fresh": fresh}})
         buses, _ = self.samples.get("buses", ([], None))
         recent = [bus for bus in buses if now - FRESHNESS <= parse_timestamp(bus["DataTime"]) <= now]
+        vehicles, _ = self.samples.get("bus_vehicles", ([], None))
+        stops, stops_stamp = self.samples.get("bus_stops", ([], None))
+        if stops_stamp is not None and now - stops_stamp > FRESHNESS:
+            stops = [{**stop, "properties": {**stop["properties"], "arrivals": [
+                {**arrival, "eta_seconds": None, "status": None}
+                for arrival in stop["properties"]["arrivals"]
+            ]}} for stop in stops]
         return {"timestamp": self.updated_at.isoformat() if self.updated_at is not None else None,
                 "source_status": status, "corridors": self.history.geojson(now),
-                "youbike": collection(bikes), "buses": recent}
+                "youbike": collection(bikes), "buses": recent, "bus_stops": collection(stops),
+                "bus_vehicles": collection(feature for feature in vehicles
+                    if now - FRESHNESS <= parse_timestamp(feature["properties"]["located_at"]) <= now)}
 
 
 def create_app(*, collector=None, clock=None, corridors=None, patterns=None, candidates=None,
@@ -107,20 +116,23 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
             result = {name: FeedSample(error=type(error).__name__) for name in FEEDS}
         cache.update(result, clock())
 
-    async def scheduler():
+    async def scheduler(next_poll):
         loop = asyncio.get_running_loop()
-        next_poll = loop.time()
         while True:
-            await refresh_once()
-            next_poll += POLL_INTERVAL_SECONDS
             # 更新若意外超過間隔，跳過已錯過的時槽，避免一次追送多輪請求。
             while next_poll <= loop.time():
                 next_poll += POLL_INTERVAL_SECONDS
             await asyncio.sleep(next_poll - loop.time())
+            await refresh_once()
+            next_poll += POLL_INTERVAL_SECONDS
 
     @asynccontextmanager
     async def lifespan(app):
-        task = None if offline else asyncio.create_task(scheduler())
+        task = None
+        if not offline:
+            started = asyncio.get_running_loop().time()
+            await refresh_once()
+            task = asyncio.create_task(scheduler(started + POLL_INTERVAL_SECONDS))
         try:
             yield
         finally:

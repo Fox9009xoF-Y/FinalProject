@@ -7,6 +7,41 @@ import * as basemap from "../basemap.mjs";
 const require = createRequire(import.meta.url);
 const { bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures } = require("../frontend/app.js");
 
+test("點位可獨立開關並同時出現在縮放範圍", () => {
+  const { bindPointLayers } = require("../frontend/app.js");
+  const ids = ["bus_vehicles", "bus_stops", "youbike"];
+  const controls = Object.fromEntries(ids.map(id => [id, Object.assign(new EventTarget(), { checked: true })]));
+  const visibility = {};
+  bindPointLayers({ setLayoutProperty: (id, key, value) => { visibility[id] = value; } }, controls, () => {});
+  assert.deepEqual(Object.values(visibility), ["visible", "visible", "visible"]);
+  controls.bus_stops.checked = false;
+  controls.bus_stops.dispatchEvent(new Event("change"));
+  assert.deepEqual(visibility, { bus_vehicles: "visible", bus_stops: "none", youbike: "visible" });
+  const data = Object.fromEntries(ids.map(id => [id, { features: [id] }]));
+  assert.deepEqual(visibleFeatures(data, "night", { bus_vehicles: true, bus_stops: false, youbike: true }),
+                   ["bus_vehicles", "youbike"]);
+});
+
+test("公車及站牌彈窗保留方向，零秒與缺資料有不同顯示", () => {
+  const { vehicleDetails, arrivalDetails } = require("../frontend/app.js");
+  assert.deepEqual(vehicleDetails({ route_name: "307", vehicle_id: "ABC", direction: "1", located_at: "stamp" }, x => x),
+                   [["路線", "307"], ["車號", "ABC"], ["方向", "返程"], ["定位時間", "stamp"]]);
+  assert.deepEqual(arrivalDetails([
+    { route_name: "307", direction: "0", eta_seconds: 0 },
+    { route_name: "307", direction: "1", eta_seconds: 61 },
+    { route_name: "藍1", direction: "0", eta_seconds: null, status: -1 },
+  ]), [["307 去程", "即將到站"], ["307 返程", "約 2 分鐘"], ["藍1 去程", "尚未發車"]]);
+});
+
+test("站牌轉成圖磚後仍可用字串 ID 找回原始 ETA", () => {
+  const { pointSourceData } = require("../frontend/app.js");
+  const stop = { type: "Feature", id: "taipei:6017", geometry: { type: "Point", coordinates: [121.5, 25] },
+    properties: { arrivals: [{ route_name: "307", eta_seconds: 90 }] } };
+  const source = pointSourceData({ type: "FeatureCollection", features: [stop] });
+  assert.deepEqual(source.features[0].properties, { id: "taipei:6017" });
+  assert.equal(stop.properties.arrivals[0].eta_seconds, 90);
+});
+
 test("看板提供三種底圖及明暗控制，並載入共用模組", () => {
   const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
   const app = readFileSync(new URL("../frontend/app.js", import.meta.url), "utf8");

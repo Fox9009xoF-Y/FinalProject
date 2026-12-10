@@ -6,6 +6,7 @@ const SCENARIOS = {
 
 const EMPTY = { type: "FeatureCollection", features: [] };
 const GRAY = "#858b91";
+const POINT_LAYERS = ["bus_vehicles", "bus_stops", "youbike"];
 
 function bikeColor(rent, active, fresh) {
   return active && fresh && rent >= 3 ? "#6cf3a3" : GRAY;
@@ -41,10 +42,39 @@ function replayTimestamp(stamps, value) {
   return stamps[Number(value) - 1] ?? null;
 }
 
-function visibleFeatures(snapshot, mode) {
-  const { corridors = EMPTY, youbike = EMPTY } = snapshot || {};
+function visibleFeatures(snapshot, mode, visible = {}) {
+  const data = snapshot || {};
   const { kind } = SCENARIOS[mode];
-  return corridors.features.filter(feature => !kind || feature.properties.kind === kind).concat(youbike.features);
+  const corridors = (data.corridors || EMPTY).features.filter(feature => !kind || feature.properties.kind === kind);
+  return corridors.concat(POINT_LAYERS.flatMap(id => visible[id] === false ? [] : (data[id] || EMPTY).features));
+}
+
+function bindPointLayers(map, controls, onChange) {
+  for (const id of POINT_LAYERS) {
+    const input = controls[id];
+    const update = () => map.setLayoutProperty(id, "visibility", input.checked ? "visible" : "none");
+    input.addEventListener("change", () => { update(); onChange(); });
+    input.disabled = false;
+    update();
+  }
+}
+
+function directionLabel(direction) {
+  return { "0": "去程", "1": "返程" }[direction] ?? "方向未提供";
+}
+
+function vehicleDetails(vehicle, formatTime) {
+  return [["路線", vehicle.route_name], ["車號", vehicle.vehicle_id],
+    ["方向", directionLabel(vehicle.direction)], ["定位時間", formatTime(vehicle.located_at)]];
+}
+
+function arrivalDetails(arrivals) {
+  const statuses = { "-1": "尚未發車", "-2": "交管不停靠", "-3": "末班車已過", "-4": "今日未營運" };
+  return arrivals.map(({ route_name, direction, eta_seconds, status }) => [
+    `${route_name} ${directionLabel(direction)}`,
+    eta_seconds == null ? statuses[status] ?? "暫無預估" :
+      eta_seconds === 0 ? "即將到站" : `約 ${Math.ceil(eta_seconds / 60)} 分鐘`,
+  ]);
 }
 
 async function getJson(path) {
@@ -72,7 +102,7 @@ function asset(tag, attribute, name, fallback) {
 }
 
 function addMapLayers(map) {
-  for (const id of ["corridors", "advice-route", "youbike"]) {
+  for (const id of ["corridors", "advice-route", ...POINT_LAYERS]) {
     map.addSource(id, { type: "geojson", data: EMPTY });
   }
   map.addLayer({
@@ -85,8 +115,18 @@ function addMapLayers(map) {
     paint: { "line-color": "#8fdcff", "line-width": 5, "line-opacity": 0.9 },
   });
   map.addLayer({
+    id: "bus_stops", type: "circle", source: "bus_stops",
+    paint: { "circle-color": "#82d8ff", "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 2, 16, 5],
+      "circle-stroke-color": "#13191d", "circle-stroke-width": 1 },
+  });
+  map.addLayer({
     id: "youbike", type: "circle", source: "youbike",
     paint: { "circle-color": ["get", "color"], "circle-radius": 5, "circle-stroke-color": "#13191d",
+      "circle-stroke-width": 1.2 },
+  });
+  map.addLayer({
+    id: "bus_vehicles", type: "circle", source: "bus_vehicles",
+    paint: { "circle-color": "#ffd169", "circle-radius": 5, "circle-stroke-color": "#13191d",
       "circle-stroke-width": 1.2 },
   });
 }
@@ -94,6 +134,15 @@ function addMapLayers(map) {
 function painted(data, color) {
   return { ...data, features: data.features.map(feature => ({
     ...feature, properties: { ...feature.properties, color: color(feature.properties) },
+  })) };
+}
+
+function pointSourceData(data, color) {
+  return { ...data, features: data.features.map(feature => ({
+    ...feature, properties: {
+      id: feature.id ?? feature.properties.id,
+      ...(color ? { color: color(feature.properties) } : {}),
+    },
   })) };
 }
 
@@ -114,22 +163,67 @@ function startDashboard() {
     "map", "map-status", "basemap", "basemap-theme", "fit-data", "scenario-info", "replay-slider", "replay-caption", "resume-live",
     "snapshot-status", "advice-form", "advice-result", "night-fields", "request-advice", "scenario-buttons",
   ].map(id => [id, document.getElementById(id)]));
+  const pointControls = Object.fromEntries(POINT_LAYERS.map(id => [id, document.getElementById("layer-" + id)]));
+  const pointVisibility = () => Object.fromEntries(POINT_LAYERS.map(id => [id, pointControls[id].checked]));
   const state = { scenario: "morning", replayStamp: null, stamps: [], snapshot: null, map: null,
     mapReady: false, viewRevision: 0, adviceRevision: 0, adviceRoute: EMPTY };
+  let selectedPoints = [];
+  let pointPopup;
   const timeFormat = new Intl.DateTimeFormat("zh-TW", {
     timeZone: "Asia/Taipei", dateStyle: "short", timeStyle: "medium", hourCycle: "h23",
   });
   const formatTime = stamp => stamp ? timeFormat.format(new Date(stamp)) : "尚無資料";
 
+  function updatePointPopup() {
+    if (!pointPopup?.isOpen()) return;
+    const content = document.createElement("div");
+    content.className = "point-popup";
+    for (const { layer, id } of selectedPoints) {
+      if (!pointControls[layer].checked) continue;
+      const feature = state.snapshot?.[layer]?.features.find(item => (item.id ?? item.properties.id) === id);
+      if (!feature) continue;
+      const props = feature.properties;
+      const section = document.createElement("section");
+      const name = document.createElement("strong");
+      name.textContent = layer === "bus_vehicles" ? "即時公車" : props.name;
+      section.append(name);
+      if (layer === "bus_vehicles") {
+        putDetails(section, vehicleDetails(props, formatTime));
+      } else if (layer === "bus_stops") {
+        putDetails(section, arrivalDetails(props.arrivals));
+      } else {
+        putDetails(section, [
+          ["可借", props.available_rent], ["可還", props.available_return],
+          ["狀態", props.fresh ? (props.active ? "營運" : "暫停營運") : "資料待更新"],
+        ]);
+      }
+      content.append(section);
+      if (selectedPoints.length === 1) pointPopup.setLngLat(feature.geometry.coordinates);
+    }
+    if (content.childElementCount) {
+      pointPopup.setDOMContent(content);
+    } else {
+      pointPopup.remove();
+    }
+  }
+
+  function updateFitControl() {
+    ui["fit-data"].disabled = !window.turf ||
+      !visibleFeatures(state.snapshot, state.scenario, pointVisibility()).length;
+  }
+
   function paintMap() {
     if (!state.mapReady) return;
     const map = state.map;
-    const { corridors = EMPTY, youbike = EMPTY } = state.snapshot || {};
+    const { corridors = EMPTY, youbike = EMPTY, bus_vehicles = EMPTY, bus_stops = EMPTY } = state.snapshot || {};
     map.getSource("corridors").setData(painted(corridors, p => corridorColor(p.avg_speed)));
-    map.getSource("youbike").setData(painted(youbike, p => bikeColor(p.available_rent, p.active, p.fresh !== false)));
+    map.getSource("youbike").setData(pointSourceData(youbike, p => bikeColor(p.available_rent, p.active, p.fresh !== false)));
+    map.getSource("bus_vehicles").setData(pointSourceData(bus_vehicles));
+    map.getSource("bus_stops").setData(pointSourceData(bus_stops));
     map.getSource("advice-route").setData(state.adviceRoute);
     map.setFilter("corridors", scenarioFilter(state.scenario));
-    ui["fit-data"].disabled = !window.turf || !visibleFeatures(state.snapshot, state.scenario).length;
+    updateFitControl();
+    updatePointPopup();
   }
 
   function showSnapshot(snapshot) {
@@ -179,6 +273,7 @@ function startDashboard() {
   }
 
   function setReplay(stamp) {
+    pointPopup?.remove();
     state.replayStamp = stamp;
     if (!stamp) ui["replay-slider"].value = "0";
     ui["replay-caption"].textContent = stamp ? formatTime(stamp) :
@@ -261,7 +356,7 @@ function startDashboard() {
     }
   });
   ui["fit-data"].addEventListener("click", () => {
-    const features = visibleFeatures(state.snapshot, state.scenario);
+    const features = visibleFeatures(state.snapshot, state.scenario, pointVisibility());
     if (features.length && window.turf && state.mapReady) {
       state.map.fitBounds(window.turf.bbox({ type: "FeatureCollection", features }),
                           { padding: 45, maxZoom: 15, duration: 450 });
@@ -287,24 +382,34 @@ function startDashboard() {
       map.on("error", () => { ui["map-status"].textContent = "部分底圖資源無法載入"; });
       map.once("style.load", () => {
         addMapLayers(map);
+        bindPointLayers(map, pointControls, () => {
+          updateFitControl();
+          updatePointPopup();
+        });
         if (style !== neutral) bindBasemapControls(map, ui.basemap, ui["basemap-theme"]);
         state.mapReady = true;
         ui["map-status"].textContent = "";
         paintMap();
-        map.on("click", "youbike", event => {
-          const station = event.features[0].properties;
-          const node = document.createElement("div");
-          const name = document.createElement("strong");
-          name.textContent = station.name;
-          node.append(name);
-          putDetails(node, [
-            ["可借", station.available_rent], ["可還", station.available_return],
-            ["狀態", station.fresh ? (station.active ? "營運" : "暫停營運") : "資料待更新"],
-          ]);
-          new window.maplibregl.Popup().setLngLat(event.lngLat).setDOMContent(node).addTo(map);
-        });
-        map.on("click", "corridors", event => {
-          const corridor = event.features[0].properties;
+        map.on("click", event => {
+          const hits = map.queryRenderedFeatures(event.point, { layers: [...POINT_LAYERS, "corridors"] });
+          const points = hits.filter(feature => POINT_LAYERS.includes(feature.layer.id));
+          if (points.length) {
+            const seen = new Map();
+            for (const feature of points) {
+              const layer = feature.layer.id;
+              const id = feature.properties.id ?? feature.id;
+              if (id != null) seen.set(JSON.stringify([layer, id]), { layer, id });
+            }
+            selectedPoints = [...seen.values()];
+            pointPopup?.remove();
+            pointPopup = new window.maplibregl.Popup({ closeOnClick: false })
+              .setLngLat(event.lngLat).addTo(map);
+            updatePointPopup();
+            return;
+          }
+          pointPopup?.remove();
+          const corridor = hits.find(feature => feature.layer.id === "corridors")?.properties;
+          if (!corridor) return;
           const node = document.createElement("div");
           const name = document.createElement("strong");
           name.textContent = corridor.name;
@@ -333,6 +438,7 @@ function startDashboard() {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures };
+  module.exports = { bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures,
+    bindPointLayers, vehicleDetails, arrivalDetails, pointSourceData };
 }
 if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", startDashboard);

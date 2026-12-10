@@ -142,6 +142,86 @@ def normalize_etas(payload):
     return result
 
 
+def point_feature(feature_id, coordinates, **properties):
+    return {"type": "Feature", "id": feature_id,
+            "geometry": {"type": "Point", "coordinates": coordinates}, "properties": properties}
+
+
+def map_vehicles(rows, names, city):
+    vehicles = {}
+    for row in rows:
+        try:
+            vehicle_id, route_id = str(field(row, "BusID")), str(field(row, "RouteID"))
+            coordinates = location(row["Longitude"], row["Latitude"])
+            located_at = parse_timestamp(row["DataTime"]).isoformat()
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not all(coordinates):
+            continue
+        feature_id = f"{city}:{vehicle_id}"
+        previous = vehicles.get(feature_id)
+        if previous is None or located_at >= previous["properties"]["located_at"]:
+            vehicles[feature_id] = point_feature(
+                feature_id, coordinates, vehicle_id=vehicle_id, route_name=names.get(route_id, route_id),
+                direction=str(row.get("GoBack", "")), located_at=located_at)
+    return list(vehicles.values())
+
+
+def stop_positions(payload):
+    stops = []
+    for row in records(payload):
+        try:
+            stop_id, route_id = str(field(row, "Id")), str(field(row, "routeId"))
+            direction, name = str(field(row, "goBack")), str(field(row, "nameZh"))
+            coordinates = location(field(row, "showLon", "longitude"), field(row, "showLat", "latitude"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if all(coordinates):
+            location_id = str(row.get("stopLocationId") or "0")
+            if location_id == "0":
+                location_id = f"stop:{stop_id}"
+            stops.append((stop_id, route_id, direction, location_id, name, coordinates))
+    if not stops:
+        raise ValueError("公車來源沒有有效站牌")
+    return stops
+
+
+def map_stops(stops, rows, names, city):
+    estimates = {}
+    for row in rows:
+        try:
+            key = (str(field(row, "RouteID")), str(field(row, "StopID")))
+            seconds = int(field(row, "EstimateTime"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        previous = estimates.get(key)
+        if previous is None or (seconds >= 0 and (previous < 0 or seconds < previous)):
+            estimates[key] = seconds
+
+    locations = {}
+    services = {}
+    for stop_id, route_id, direction, location_id, name, coordinates in stops:
+        if location_id not in locations:
+            locations[location_id] = point_feature(f"{city}:{location_id}", coordinates, name=name)
+            services[location_id] = {}
+        seconds = estimates.get((route_id, stop_id))
+        service = (route_id, direction)
+        arrivals = services[location_id]
+        if service not in arrivals or (
+            seconds is not None and (arrivals[service] is None or
+            (seconds >= 0 and (arrivals[service] < 0 or seconds < arrivals[service])))
+        ):
+            arrivals[service] = seconds
+    for location_id, feature in locations.items():
+        feature["properties"]["arrivals"] = [
+            {"route_name": names.get(route_id, route_id), "direction": direction,
+             "eta_seconds": seconds if seconds is not None and seconds >= 0 else None,
+             "status": seconds if seconds is not None and seconds < 0 else None}
+            for (route_id, direction), seconds in services[location_id].items()
+        ]
+    return list(locations.values())
+
+
 def normalize_bikes(payload, city):
     rows = records(payload)
     stations = {}
@@ -229,7 +309,10 @@ class DashboardCollector:
         self.route_overrides = dict(route_overrides)
         self.fetch = fetch
         self.names = {}
+        self.map_names = {}
         self.next_route_refresh = {}
+        self.stops = {}
+        self.next_stop_refresh = {}
 
     async def capture(self, fetch, transform):
         try:
@@ -237,27 +320,57 @@ class DashboardCollector:
         except (OSError, ValueError, TypeError, KeyError, EOFError) as error:
             return FeedSample(error=type(error).__name__)
 
-    async def buses(self, city, base, now):
-        request = self.fetch(base + "GetBusData.gz")
+    async def refresh_routes(self, city, base, now):
         if now >= self.next_route_refresh.get(city, now):
-            raw, names = await asyncio.gather(request, self.capture(
-                lambda: self.fetch(base + "GetRoute.gz"), normalize_route_map))
-            if names.error is None and names.data:
-                self.names[city] = names.data
+            routes = await self.capture(lambda: self.fetch(base + "GetRoute.gz"), records)
+            if routes.data:
+                names = normalize_route_map(routes.data)
+                aliases = {
+                    str(row["pathAttributeId"]): str(row.get("pathAttributeName") or row["nameZh"])
+                    for row in routes.data if row.get("pathAttributeId") and row.get("nameZh")
+                }
+                self.names[city] = names
+                self.map_names[city] = {**aliases, **names}
                 self.next_route_refresh[city] = now + timedelta(hours=6)
-        else:
-            raw = await request
-        routes = {**self.names.get(city, {}), **self.route_overrides}
-        result = normalize_buses(raw, routes, self.route_overrides)
-        if not result and not routes:
-            raise ValueError("缺少路線 ID 對照或無符合路線")
-        return result
+
+    async def refresh_stops(self, city, base, now):
+        if now < self.next_stop_refresh.get(city, now):
+            return FeedSample(self.stops[city])
+        sample = await self.capture(lambda: self.fetch(base + "GetStop.gz"), stop_positions)
+        if sample.data is not None:
+            self.stops[city] = sample.data
+            self.next_stop_refresh[city] = now + timedelta(hours=6)
+        return FeedSample(self.stops.get(city), sample.error)
 
     async def bus_network(self, city, prefix, now):
         base = BUS_HOST + prefix
-        return await asyncio.gather(
-            self.capture(lambda: self.buses(city, base, now), lambda rows: rows),
-            self.capture(lambda: self.fetch(base + "GetEstimateTime.gz"), normalize_etas),
+        gps, eta, stops, _ = await asyncio.gather(
+            self.capture(lambda: self.fetch(base + "GetBusData.gz"), records),
+            self.capture(lambda: self.fetch(base + "GetEstimateTime.gz"), records),
+            self.refresh_stops(city, base, now),
+            self.refresh_routes(city, base, now),
+        )
+
+        def corridor_buses(rows):
+            routes = {**self.names.get(city, {}), **self.route_overrides}
+            result = normalize_buses(rows, routes, self.route_overrides)
+            if not result and not routes:
+                raise ValueError("缺少路線 ID 對照或無符合路線")
+            return result
+
+        names = {**self.map_names.get(city, {}), **self.route_overrides}
+        buses = gps
+        if gps.data is not None:
+            try:
+                buses = FeedSample(corridor_buses(gps.data))
+            except ValueError as error:
+                buses = FeedSample(error=type(error).__name__)
+        return (
+            buses,
+            FeedSample(normalize_etas(eta.data), eta.error) if eta.data is not None else eta,
+            FeedSample(map_vehicles(gps.data, names, city), gps.error) if gps.data is not None else gps,
+            FeedSample(map_stops(stops.data, eta.data or [], names, city), stops.error or eta.error)
+            if stops.data is not None else FeedSample(error=stops.error),
         )
 
     async def __call__(self):
@@ -286,4 +399,6 @@ class DashboardCollector:
             return result
 
         return {"buses": merge(0, merge_gps), "etas": merge(1, merge_eta),
+                "bus_vehicles": merge(2, lambda groups: [row for group in groups for row in group]),
+                "bus_stops": merge(3, lambda groups: [row for group in groups for row in group]),
                 "taipei": taipei_bike, "new_taipei": new_taipei_bike}

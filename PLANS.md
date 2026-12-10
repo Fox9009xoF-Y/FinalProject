@@ -1,5 +1,17 @@
 # 實作計畫
 
+- [x] 第四步補充｜圖台即時點位。先測單輪資料共用、附屬公車路線名稱、依實體站位彙整路線及方向、即時 API 快取，以及三種點位獨立開關和彈窗格式。更新後重跑全量 Python 與 Node 測試。
+  - 補測伺服器啟動後的第一個即時 API 回應已有首輪快取，避免新開圖台須等一個輪詢週期才出現點位。
+  - 補測 MapLibre 轉成圖磚後的字串 ID。將 ID 放在可供點擊查詢的點位屬性中，用它取回原始站牌 ETA。
+  - 雙擊 `啟動網站.cmd` 或執行 `python launch_website.py`。後端完成首輪採集才開放服務，之後每 45 秒更新公車 GPS、ETA 和 YouBike。站牌座標與路線對照先快取六小時，GPS 與 ETA 與既有走廊判定共用下載。
+  - 地圖右上角「點位圖層」有即時公車、公車站牌和 YouBike，預設全開。點擊重疊的點位可在同一個彈窗查看各筆資料。已開啟的彈窗跟著快取更新。缺少路線名稱時顯示來源代碼，沒有 ETA 時顯示來源狀態或「暫無預估」。
+  - 依原驗收流程重跑全量測試，並在 Windows Chrome 驗證即時資料、操作與輪詢。結果見 TEST.md。
+
+- [x] 第四步補充｜獨立執行的雙北公車即時資料採集。先測兩市 GPS 和 ETA gzip、全路線採集、同站同路線同方向的最早到站秒數、未提供預估的狀態、個別來源失敗，以及 45 秒輪詢間隔。執行 `python -m unittest discover -s tests -p "test_collect_bus.py" -v`。
+  - 從專案根目錄執行 `python collect_bus.py`，使用 Python 3.12，無須另外安裝套件。啟動後立即採集，每 45 秒將雙北 GPS、ETA 與來源狀態加寫到 `bus_snapshots.jsonl`，按 Ctrl+C 停止。使用 `--output 路徑` 可指定輸出位置，使用 `--once` 可只採集一輪。
+  - 快照依城市分成 `vehicles` 和 `stop_etas`。GPS 保留來源車號、定位時間及經緯度。ETA 按路線、站牌與方向分組，`eta_seconds` 為最短的非負預估秒數，沒有秒數時填 `null` 並保留來源資料。獨立採集不套用看板的路線篩選。來源失敗時記錄錯誤，下一輪會再次擷取。
+  - 重跑全量 Python 與 Node 測試，並以四個雙北公開端點實測，結果見 TEST.md。
+
 - [x] Windows 看板啟動。雙擊根目錄的 `啟動網站.cmd`，由 `launch_website.py` 啟動 Uvicorn 並在就緒後開啟瀏覽器。使用 Python 3.12；首次若缺後端套件，執行 `python -m pip install fastapi==0.116.1 uvicorn==0.35.0`。網站使用期間保留命令視窗，按 Ctrl+C 停止。啟動測試及全量自動回歸已通過，實機驗收狀態見 TEST.md。捷運站點及出口圖層另一步處理。
 
 - [x] 第一步｜免費底圖與地圖操作。先用 Node 的測試驗證圖磚樣式、署名、路橋水系、單一圖層可見性、主題切換、疊圖保留及互動設定，再建置最小 MapLibre 頁面。執行 `node --test tests/basemap.test.mjs` 並依 VERIFY.md 在瀏覽器驗收。
