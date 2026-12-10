@@ -29,9 +29,12 @@
     </select>
     <button id="theme" type="button" hidden disabled>切換深色</button>
     <p id="status" role="status">載入地圖中…</p>
+    <p id="youbike-status" role="status">載入 YouBike 站點…</p>
   </div>
   <script type="module">
     import { createMap, setBasemap } from "./basemap.mjs";
+
+    import { bindYouBike } from "./youbike-map.mjs";
 
     const selector = document.querySelector("#basemap");
     const theme = document.querySelector("#theme");
@@ -63,6 +66,7 @@
           map.addLayer({id: "verify-line", type: "line", source: "verify-line",
             paint: {"line-width": 5, "line-color": "#ff583b"}});
         }
+        bindYouBike(map, window.maplibregl, document.querySelector("#youbike-status"));
         selector.disabled = false;
         theme.disabled = false;
         refresh();

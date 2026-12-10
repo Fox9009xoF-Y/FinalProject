@@ -38,5 +38,8 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 
 ### 雙北 YouBike 整合
 
-- [ ] 沿用 `Youbike` 擷取程式。驗證兩市快照與欄位轉換、錯誤時保留上一份快照、站點識別與資料時效、地圖切換底圖時保留車站圖層，以及捷運替代方案的借還狀態。
+- [x] 沿用 `Youbike` 擷取程式。驗證兩市快照與欄位轉換、錯誤時保留上一份快照、站點識別與資料時效、地圖切換底圖時保留車站圖層，以及捷運替代方案的借還狀態。
 - 依序執行 `python -m unittest discover -s tests -p "test_*.py" -v`、`node --test tests/*.test.mjs` 與 VERIFY.md 的既有項目，記錄實機與自動測試結果。
+
+- 雙北擷取分目錄保留原始及歷史資料，從同一批站點產出圖台 GeoJSON 和路網 CSV。紅級及捷運中斷情境共用 GeoJSON，確認借車站與還車站的即時狀態。
+- 執行 `python youbike_integration.py --watch` 後，另執行 `python -m http.server 8000 --bind 127.0.0.1`。用 `--from-snapshots` 可從既有快照離線重建。即時連線、瀏覽器及 Valhalla 實機項目仍待驗收，詳見 TEST.md。
