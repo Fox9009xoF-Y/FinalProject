@@ -35,3 +35,8 @@ python import_mrt_timetable.py $lastTrainCsv.FullName $stationCodesCsv.FullName 
 $travelCsv = Get-ChildItem -LiteralPath '捷運資料' -File -Filter '*1150830*.csv'
 python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.json'
 ```
+
+### 雙北 YouBike 整合
+
+- [ ] 沿用 `Youbike` 擷取程式。驗證兩市快照與欄位轉換、錯誤時保留上一份快照、站點識別與資料時效、地圖切換底圖時保留車站圖層，以及捷運替代方案的借還狀態。
+- 依序執行 `python -m unittest discover -s tests -p "test_*.py" -v`、`node --test tests/*.test.mjs` 與 VERIFY.md 的既有項目，記錄實機與自動測試結果。
