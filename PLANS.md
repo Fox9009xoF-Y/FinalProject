@@ -29,4 +29,9 @@ $stationCodesCsv = Get-ChildItem -LiteralPath '捷運資料' -File -Filter '*_NE
 python import_mrt_timetable.py $lastTrainCsv.FullName $stationCodesCsv.FullName 'data/mrt_last_trains.json'
 ```
 
-- [ ] 後續匯入站間行駛時間並驗證方向。
+- [x] 匯入站間行駛時間。先測相同秒數去重、不同秒數拒絕、有向路段及既有站型和換線資料保留，再執行下列指令。只將來源的行駛秒數寫入 `segments`。停靠時間保留在原始 CSV，換線時間和站型待有效資料補齊。
+
+```powershell
+$travelCsv = Get-ChildItem -LiteralPath '捷運資料' -File -Filter '*1150830*.csv'
+python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.json'
+```
