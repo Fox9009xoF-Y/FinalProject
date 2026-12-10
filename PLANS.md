@@ -21,4 +21,12 @@
 python import_mrt_exits.py "捷運資料/臺北捷運車站出入口座標_1150804.csv" "捷運資料/臺北捷運車站出入口無障礙電梯、無障礙坡道GPS座標.csv" "data/mrt_exits.csv"
 ```
 
-- [ ] 後續使用營運路線車站表匯入首末班車，另行匯入站間行駛時間並驗證方向。
+- [x] 使用營運路線車站表匯入末班車。先測站碼、方向、跨日及非每日資料的處理，再執行下列指令。來源標示每日營運的 245 筆均寫入平日與假日欄位，特殊日期待有正式資料再填。回歸結果見 TEST.md。
+
+```powershell
+$lastTrainCsv = Get-ChildItem -LiteralPath '捷運資料' -File -Filter '*FirstLast*.csv'
+$stationCodesCsv = Get-ChildItem -LiteralPath '捷運資料' -File -Filter '*_NEW_fixed.csv'
+python import_mrt_timetable.py $lastTrainCsv.FullName $stationCodesCsv.FullName 'data/mrt_last_trains.json'
+```
+
+- [ ] 後續匯入站間行駛時間並驗證方向。
