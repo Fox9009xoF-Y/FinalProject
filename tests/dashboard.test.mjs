@@ -42,6 +42,34 @@ test("站牌轉成圖磚後仍可用字串 ID 找回原始 ETA", () => {
   assert.equal(stop.properties.arrivals[0].eta_seconds, 90);
 });
 
+test("公車圖標使用 GPS 方位，白色路線字樣留在圖標上方", () => {
+  const { addMapLayers, pointSourceData } = require("../frontend/app.js");
+  const layers = new Map();
+  addMapLayers({ addSource() {}, addLayer: layer => layers.set(layer.id, layer) });
+  const { type, layout, paint } = layers.get("bus_vehicles");
+  assert.equal(type, "symbol");
+  assert.deepEqual(layout["icon-image"], ["case", ["has", "heading"], "bus-arrow", "bus-square"]);
+  assert.deepEqual(layout["icon-rotate"], ["coalesce", ["get", "heading"], 0]);
+  assert.equal(layout["icon-rotation-alignment"], "map");
+  assert.deepEqual(layout["text-field"], ["get", "route_name"]);
+  assert.equal(layout["text-rotation-alignment"], "viewport");
+  assert.equal(layout["text-anchor"], "bottom");
+  assert.ok(layout["text-offset"][1] < 0);
+  assert.equal(layout["text-allow-overlap"], false);
+  assert.equal(layout["text-optional"], true);
+  assert.equal(layout["icon-allow-overlap"], true);
+  assert.equal(paint["text-color"], "#fff");
+
+  const source = pointSourceData({ features: [
+    { id: "bus:1", properties: { route_name: "307區", heading: 0, vehicle_id: "ABC" } },
+    { id: "bus:2", properties: { route_name: "藍1", heading: null } },
+  ] }, { vehicle: true });
+  assert.deepEqual(source.features.map(feature => feature.properties), [
+    { id: "bus:1", route_name: "307區", heading: 0 },
+    { id: "bus:2", route_name: "藍1" },
+  ]);
+});
+
 test("看板提供三種底圖及明暗控制，並載入共用模組", () => {
   const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
   const app = readFileSync(new URL("../frontend/app.js", import.meta.url), "utf8");
@@ -91,12 +119,28 @@ test("看板切換原地更新底圖及主題，保留相機和交通圖層", ()
 });
 
 test("速度與車輛庫存顏色使用可解釋的門檻", () => {
-  assert.equal(bikeColor(3, true, true), "#6cf3a3");
-  assert.equal(bikeColor(2, true, true), "#858b91");
+  assert.equal(bikeColor(0, true, true), "#ff9c52");
+  assert.equal(bikeColor(1, true, true), "#ffd169");
+  assert.equal(bikeColor(3, true, true), "#ffd169");
+  assert.equal(bikeColor(4, true, true), "#6cf3a3");
+  assert.equal(bikeColor(null, true, true), "#858b91");
+  assert.equal(bikeColor(3, false, true), "#858b91");
   assert.equal(bikeColor(12, true, false), "#858b91");
   assert.equal(corridorColor(null), "#858b91");
   assert.equal(corridorColor(5), "#f06262");
   assert.equal(corridorColor(30), "#64dc90");
+});
+
+test("YouBike 圖例說明四種庫存狀態", () => {
+  const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../frontend/style.css", import.meta.url), "utf8");
+  for (const [style, label, color] of [
+    ["empty", "0 台", "#ff9c52"], ["low", "1–3 台", "#ffd169"],
+    ["available", "4 台以上", "#6cf3a3"], ["gray", "停用／待更新", "#858b91"],
+  ]) {
+    assert.match(html, new RegExp(`class="dot ${style}" aria-hidden="true"></i>${label}`));
+    assert.match(css, new RegExp(`\\.dot\\.${style}\\s*\\{[^}]*background:\\s*${color}`));
+  }
 });
 
 test("回放滑桿保留即時位置，只有一筆快照時也能切換", () => {

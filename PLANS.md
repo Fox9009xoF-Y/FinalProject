@@ -1,5 +1,9 @@
 # 實作計畫
 
+- [x] 第四步補充｜即時點位圖標。先測 YouBike 可借 0、1、3、4 台及停用、過期庫存的配色，再測雙北公車 GPS 方位經 `/api/live` 傳遞、缺少方位時的圖標，以及白色路線字樣與公車圖層聯動。補測圖例與標籤避讓。
+  - YouBike 更新站點配色與圖例。公車保留黃色，使用 GPS `Azimuth` 轉動方塊箭頭，無有效方位時顯示方塊。白色路線標籤始終保持正向，密集處由 MapLibre 避讓重疊文字。
+  - 以 `python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000` 或 `啟動網站.cmd` 啟動。如已開啟舊版服務，重新啟動後端並重載頁面。建構無新增套件。執行 `python -m unittest discover -s tests -p "test_*.py" -v` 及 `node --test tests/basemap.test.mjs tests/dashboard.test.mjs`，並在瀏覽器用即時資料與固定回放檢查圖層。逐項結果見 `TEST.md`。
+
 - [x] 第四步補充｜圖台即時點位。先測單輪資料共用、附屬公車路線名稱、依實體站位彙整路線及方向、即時 API 快取，以及三種點位獨立開關和彈窗格式。更新後重跑全量 Python 與 Node 測試。
   - 補測伺服器啟動後的第一個即時 API 回應已有首輪快取，避免新開圖台須等一個輪詢週期才出現點位。
   - 補測 MapLibre 轉成圖磚後的字串 ID。將 ID 放在可供點擊查詢的點位屬性中，用它取回原始站牌 ETA。
