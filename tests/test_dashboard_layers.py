@@ -35,7 +35,9 @@ class DashboardLayersTests(unittest.IsolatedAsyncioTestCase):
                 return [{"Id": "R1", "nameZh": "307", "pathAttributeId": "R1A", "pathAttributeName": "307區"},
                         {"Id": "X", "nameZh": "藍1"}]
             if name == "GetBusData.gz":
-                return [{**bus_row(), "RouteID": "R1A"}, {**bus_row(), "BusID": "OTHER", "RouteID": "X"}]
+                heading = "360" if "ntpcbus" in url else "043"
+                return [{**bus_row(), "RouteID": "R1A", "Azimuth": heading},
+                        {**bus_row(), "BusID": "OTHER", "RouteID": "X", "Azimuth": "-1"}]
             if name == "GetStop.gz":
                 return [{"Id": i, "routeId": route, "goBack": direction, "stopLocationId": "P",
                          "nameZh": "同站牌", "longitude": "121.5", "latitude": "25.05"}
@@ -53,6 +55,10 @@ class DashboardLayersTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(vehicles), 4)
         self.assertEqual({item["properties"]["route_name"] for item in vehicles}, {"307區", "藍1"})
         self.assertEqual(vehicles[0]["properties"]["located_at"], BASE.isoformat())
+        self.assertEqual({(item["id"].split(":")[0], item["properties"]["route_name"]):
+                          item["properties"].get("heading") for item in vehicles},
+                         {("taipei", "307區"): 43, ("new_taipei", "307區"): 0,
+                          ("taipei", "藍1"): None, ("new_taipei", "藍1"): None})
         stops = snapshot["bus_stops"]["features"]
         self.assertEqual({item["id"] for item in stops}, {"taipei:P", "new_taipei:P"})
         self.assertEqual(stops[0]["properties"]["arrivals"], [
