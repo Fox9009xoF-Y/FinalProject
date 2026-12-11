@@ -128,6 +128,18 @@ test("速度與車輛庫存顏色使用可解釋的門檻", () => {
   assert.equal(corridorColor(30), "#64dc90");
 });
 
+test("YouBike 圖例說明四種庫存狀態", () => {
+  const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../frontend/style.css", import.meta.url), "utf8");
+  for (const [style, label, color] of [
+    ["empty", "0 台", "#ff9c52"], ["low", "1–3 台", "#ffd169"],
+    ["available", "4 台以上", "#6cf3a3"], ["gray", "停用／待更新", "#858b91"],
+  ]) {
+    assert.match(html, new RegExp(`class="dot ${style}" aria-hidden="true"></i>${label}`));
+    assert.match(css, new RegExp(`\\.dot\\.${style}\\s*\\{[^}]*background:\\s*${color}`));
+  }
+});
+
 test("回放滑桿保留即時位置，只有一筆快照時也能切換", () => {
   const first = "2026-12-04T07:30:00+08:00";
   const second = "2026-12-04T07:45:00+08:00";
