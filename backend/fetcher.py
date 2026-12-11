@@ -161,9 +161,14 @@ def map_vehicles(rows, names, city):
         feature_id = f"{city}:{vehicle_id}"
         previous = vehicles.get(feature_id)
         if previous is None or located_at >= previous["properties"]["located_at"]:
+            try:
+                azimuth = float(row.get("Azimuth"))
+            except (TypeError, ValueError):
+                azimuth = None
             vehicles[feature_id] = point_feature(
                 feature_id, coordinates, vehicle_id=vehicle_id, route_name=names.get(route_id, route_id),
-                direction=str(row.get("GoBack", "")), located_at=located_at)
+                direction=str(row.get("GoBack", "")), located_at=located_at,
+                heading=azimuth % 360 if azimuth is not None and 0 <= azimuth <= 360 else None)
     return list(vehicles.values())
 
 

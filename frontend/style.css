@@ -52,10 +52,15 @@ dd { margin: 0; }
   border: 1px solid var(--stroke); border-radius: .45rem; background: #152025ed; font-size: .77rem; }
 .legend-title { font-weight: 650; }
 .gradient { height: .42rem; border-radius: 1rem; background: linear-gradient(90deg, #f06262, #ffd169, #64dc90); margin-top: .35rem; }
-.speed-labels, .bike-legend { display: flex; justify-content: space-between; margin-top: .32rem; align-items: center; }
-.bike-legend { justify-content: flex-start; gap: .3rem; }
+.speed-labels { display: flex; justify-content: space-between; margin-top: .32rem; align-items: center; }
+.bike-legend-title { margin-top: .55rem; }
+.bike-legend { display: grid; grid-template-columns: 1fr auto; gap: .2rem .5rem; margin-top: .2rem; }
+.bike-legend span { display: flex; align-items: center; gap: .3rem; }
 .dot { width: .55rem; height: .55rem; border-radius: 50%; background: #6cf3a3; display: inline-block; }
-.dot.gray { background: #858b91; margin-left: .35rem; }
+.dot.empty { background: #ff9c52; }
+.dot.low { background: #ffd169; }
+.dot.available { background: #6cf3a3; }
+.dot.gray { background: #858b91; }
 .dot.bus { background: #ffd169; }
 .dot.stop { background: #82d8ff; }
 .point-layers { padding: .35rem .55rem .5rem; margin-bottom: .55rem; }

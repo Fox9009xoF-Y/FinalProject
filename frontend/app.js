@@ -9,7 +9,9 @@ const GRAY = "#858b91";
 const POINT_LAYERS = ["bus_vehicles", "bus_stops", "youbike"];
 
 function bikeColor(rent, active, fresh) {
-  return active && fresh && rent >= 3 ? "#6cf3a3" : GRAY;
+  if (!active || !fresh || !Number.isFinite(rent) || rent < 0) return GRAY;
+  if (rent === 0) return "#ff9c52";
+  return rent <= 3 ? "#ffd169" : "#6cf3a3";
 }
 
 function hexBlend(start, end, ratio) {
@@ -101,6 +103,30 @@ function asset(tag, attribute, name, fallback) {
   return loadTag(tag, attribute, "./vendor/" + name).catch(() => loadTag(tag, attribute, fallback));
 }
 
+function addBusImages(map) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 40;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(2, 2);
+  ctx.fillStyle = "#ffd169";
+  ctx.strokeStyle = "#13191d";
+  ctx.lineWidth = 1.2;
+  ctx.lineJoin = "round";
+  for (const [id, outline] of [
+    ["bus-arrow", [[5, 15], [5, 7], [3, 7], [10, 1], [17, 7], [15, 7], [15, 15]]],
+    ["bus-square", [[5, 5], [15, 5], [15, 15], [5, 15]]],
+  ]) {
+    ctx.clearRect(0, 0, 20, 20);
+    ctx.beginPath();
+    ctx.moveTo(...outline[0]);
+    for (const vertex of outline.slice(1)) ctx.lineTo(...vertex);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    map.addImage(id, ctx.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: 2 });
+  }
+}
+
 function addMapLayers(map) {
   for (const id of ["corridors", "advice-route", ...POINT_LAYERS]) {
     map.addSource(id, { type: "geojson", data: EMPTY });
@@ -125,9 +151,16 @@ function addMapLayers(map) {
       "circle-stroke-width": 1.2 },
   });
   map.addLayer({
-    id: "bus_vehicles", type: "circle", source: "bus_vehicles",
-    paint: { "circle-color": "#ffd169", "circle-radius": 5, "circle-stroke-color": "#13191d",
-      "circle-stroke-width": 1.2 },
+    id: "bus_vehicles", type: "symbol", source: "bus_vehicles",
+    layout: {
+      "icon-image": ["case", ["has", "heading"], "bus-arrow", "bus-square"],
+      "icon-rotate": ["coalesce", ["get", "heading"], 0],
+      "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true,
+      "text-field": ["get", "route_name"], "text-font": ["Noto Sans Regular"], "text-size": 12,
+      "text-anchor": "bottom", "text-offset": [0, -0.9], "text-rotation-alignment": "viewport",
+      "text-allow-overlap": false, "text-optional": true,
+    },
+    paint: { "text-color": "#fff", "text-halo-color": "#13191d", "text-halo-width": 1 },
   });
 }
 
@@ -137,13 +170,17 @@ function painted(data, color) {
   })) };
 }
 
-function pointSourceData(data, color) {
-  return { ...data, features: data.features.map(feature => ({
-    ...feature, properties: {
-      id: feature.id ?? feature.properties.id,
-      ...(color ? { color: color(feature.properties) } : {}),
-    },
-  })) };
+function pointSourceData(data, { color, vehicle } = {}) {
+  return { ...data, features: data.features.map(feature => {
+    const { properties } = feature;
+    const display = { id: feature.id ?? properties.id };
+    if (color) display.color = color(properties);
+    if (vehicle) {
+      display.route_name = properties.route_name;
+      if (Number.isFinite(properties.heading)) display.heading = properties.heading;
+    }
+    return { ...feature, properties: display };
+  }) };
 }
 
 function putDetails(parent, rows) {
@@ -217,8 +254,9 @@ function startDashboard() {
     const map = state.map;
     const { corridors = EMPTY, youbike = EMPTY, bus_vehicles = EMPTY, bus_stops = EMPTY } = state.snapshot || {};
     map.getSource("corridors").setData(painted(corridors, p => corridorColor(p.avg_speed)));
-    map.getSource("youbike").setData(pointSourceData(youbike, p => bikeColor(p.available_rent, p.active, p.fresh !== false)));
-    map.getSource("bus_vehicles").setData(pointSourceData(bus_vehicles));
+    map.getSource("youbike").setData(pointSourceData(youbike,
+      { color: p => bikeColor(p.available_rent, p.active, p.fresh !== false) }));
+    map.getSource("bus_vehicles").setData(pointSourceData(bus_vehicles, { vehicle: true }));
     map.getSource("bus_stops").setData(pointSourceData(bus_stops));
     map.getSource("advice-route").setData(state.adviceRoute);
     map.setFilter("corridors", scenarioFilter(state.scenario));
@@ -375,12 +413,14 @@ function startDashboard() {
         paint: { "background-color": "#20282d" } }] };
       const style = document.body.dataset.offline === "true" ? neutral :
         await getJson("/basemap.style.json").catch(() => neutral);
+      style.glyphs ??= "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf";
       const map = new window.maplibregl.Map({ container: ui.map, style, center: [121.52, 25.045],
         zoom: 11.4, dragPan: true, scrollZoom: true });
       state.map = map;
       map.addControl(new window.maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
       map.on("error", () => { ui["map-status"].textContent = "部分底圖資源無法載入"; });
       map.once("style.load", () => {
+        addBusImages(map);
         addMapLayers(map);
         bindPointLayers(map, pointControls, () => {
           updateFitControl();
@@ -439,6 +479,6 @@ function startDashboard() {
 
 if (typeof module !== "undefined") {
   module.exports = { bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures,
-    bindPointLayers, vehicleDetails, arrivalDetails, pointSourceData };
+    bindPointLayers, vehicleDetails, arrivalDetails, pointSourceData, addMapLayers };
 }
 if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", startDashboard);
