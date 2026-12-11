@@ -55,6 +55,9 @@ test("公車圖標使用 GPS 方位，白色路線字樣留在圖標上方", () 
   assert.equal(layout["text-rotation-alignment"], "viewport");
   assert.equal(layout["text-anchor"], "bottom");
   assert.ok(layout["text-offset"][1] < 0);
+  assert.equal(layout["text-allow-overlap"], false);
+  assert.equal(layout["text-optional"], true);
+  assert.equal(layout["icon-allow-overlap"], true);
   assert.equal(paint["text-color"], "#fff");
 
   const source = pointSourceData({ features: [
