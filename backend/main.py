@@ -25,6 +25,14 @@ FRESHNESS = timedelta(seconds=POLL_INTERVAL_SECONDS * 3)
 LOGGER = logging.getLogger(__name__)
 
 
+class DashboardFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        if path in {".", "index.html", "app.js", "style.css"}:
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 def local_json(path):
     return decode_payload((DATA / path).read_bytes())
 
@@ -211,7 +219,7 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
     async def basemap_module():
         return FileResponse(FRONTEND / "basemap.mjs", media_type="text/javascript")
 
-    app.mount("/", StaticFiles(directory=FRONTEND, html=True), name="dashboard")
+    app.mount("/", DashboardFiles(directory=FRONTEND, html=True), name="dashboard")
     return app
 
 

@@ -14,12 +14,16 @@ except ImportError as error:
 
 
 class WebsiteServer(uvicorn.Server):
+    def __init__(self, config, *, page="/"):
+        super().__init__(config)
+        self.page = page
+
     async def startup(self, sockets=None):
         await super().startup(sockets=sockets)
         if not self.started:
             return
 
-        url = f"http://{self.config.host}:{self.config.port}/"
+        url = f"http://{self.config.host}:{self.config.port}{self.page}"
         print(f"Dashboard: {url}  (Ctrl+C to stop)", flush=True)
         try:
             webbrowser.open(url)
@@ -28,6 +32,6 @@ class WebsiteServer(uvicorn.Server):
 
 
 if __name__ == "__main__":
-    server = WebsiteServer(uvicorn.Config("backend.main:app", host="127.0.0.1", port=8000))
+    server = WebsiteServer(uvicorn.Config("backend.main:app", host="127.0.0.1", port=8000), page="/?view=metro")
     server.run()
     sys.exit(0 if server.started else 1)

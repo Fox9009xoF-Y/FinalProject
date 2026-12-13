@@ -64,7 +64,7 @@ function bindPointLayers(map, controls, onChange, ids = POINT_LAYERS) {
   }
 }
 
-function bindMetroView(button, controls, onChange) {
+function bindMetroView(button, controls, onChange, startInMetro = false) {
   let previous = null;
   button.addEventListener("click", () => {
     const metroOnly = previous === null;
@@ -80,6 +80,7 @@ function bindMetroView(button, controls, onChange) {
     onChange(metroOnly);
   });
   button.disabled = false;
+  if (startInMetro) button.click();
 }
 
 function metroFitPadding(mapWidth, legendWidth) {
@@ -243,6 +244,7 @@ function putDetails(parent, rows) {
 }
 
 function startDashboard() {
+  const params = new URLSearchParams(location.search);
   const ui = Object.fromEntries([
     "map", "map-status", "map-legend", "basemap", "basemap-theme", "fit-data", "scenario-info", "replay-slider", "replay-caption", "resume-live",
     "snapshot-status", "advice-form", "advice-result", "night-fields", "request-advice", "scenario-buttons", "mrt-status", "metro-view",
@@ -325,7 +327,7 @@ function startDashboard() {
         }
         updateFitControl();
         if (metroOnly) fitShownFeatures();
-      });
+      }, params.get("view") === "metro");
       updateFitControl();
     } catch {
       ui["mrt-status"].textContent = "捷運圖層暫時無法載入";
@@ -550,7 +552,7 @@ function startDashboard() {
     }
   }
 
-  if (new URLSearchParams(location.search).get("offline") === "1") document.body.dataset.offline = "true";
+  if (params.get("offline") === "1") document.body.dataset.offline = "true";
   setScenario("morning");
   refreshView();
   setupMap();
