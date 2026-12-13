@@ -61,6 +61,36 @@ test("公車及站牌彈窗保留方向，零秒與缺資料有不同顯示", ()
   ]), [["307 去程", "即將到站"], ["307 返程", "約 2 分鐘"], ["藍1 去程", "尚未發車"]]);
 });
 
+test("密集即時點位上方可見捷運線並可切換至只看捷運", () => {
+  const { addMapLayers, bindMetroView } = require("../frontend/app.js");
+  const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
+  assert.match(html, /<button id="metro-view"[^>]*disabled>只看捷運<\/button>/);
+  assert.ok(html.indexOf('id="metro-view"') < html.indexOf('id="layer-bus_vehicles"'));
+  const layerOrder = [];
+  addMapLayers({ addSource() {}, addLayer: layer => layerOrder.push(layer.id) });
+  for (const id of ["bus_vehicles", "bus_stops", "youbike"]) {
+    assert.ok(layerOrder.indexOf(id) < layerOrder.indexOf("mrt_routes"));
+  }
+
+  const previous = { bus_vehicles: true, bus_stops: false, youbike: true,
+    mrt_routes: true, mrt_stations: false, mrt_exits: false };
+  const controls = Object.fromEntries(Object.entries(previous)
+    .map(([id, checked]) => [id, Object.assign(new EventTarget(), { checked })]));
+  const button = Object.assign(new EventTarget(), { disabled: true, textContent: "只看捷運" });
+  const modes = [];
+  const checkboxes = () => Object.fromEntries(Object.entries(controls).map(([id, input]) => [id, input.checked]));
+  bindMetroView(button, controls, metroOnly => modes.push(metroOnly));
+  assert.equal(button.disabled, false);
+  button.dispatchEvent(new Event("click"));
+  assert.deepEqual(checkboxes(), { bus_vehicles: false, bus_stops: false, youbike: false,
+    mrt_routes: true, mrt_stations: true, mrt_exits: true });
+  assert.equal(button.textContent, "恢復原圖層");
+  button.dispatchEvent(new Event("click"));
+  assert.deepEqual(checkboxes(), previous);
+  assert.equal(button.textContent, "只看捷運");
+  assert.deepEqual(modes, [true, false]);
+});
+
 test("捷運出口的小點位支援附近的點擊，既有點位優先", () => {
   const { mapHits } = require("../frontend/app.js");
   const point = { x: 30, y: 50 };
