@@ -1,0 +1,68 @@
+# 實作計畫
+
+- [x] 第四步補充｜即時點位圖標。先測 YouBike 可借 0、1、3、4 台及停用、過期庫存的配色，再測雙北公車 GPS 方位經 `/api/live` 傳遞、缺少方位時的圖標，以及白色路線字樣與公車圖層聯動。補測圖例與標籤避讓。
+  - YouBike 更新站點配色與圖例。公車保留黃色，使用 GPS `Azimuth` 轉動方塊箭頭，無有效方位時顯示方塊。白色路線標籤始終保持正向，密集處由 MapLibre 避讓重疊文字。
+  - 以 `python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000` 或 `啟動網站.cmd` 啟動。如已開啟舊版服務，重新啟動後端並重載頁面。建構無新增套件。執行 `python -m unittest discover -s tests -p "test_*.py" -v` 及 `node --test tests/basemap.test.mjs tests/dashboard.test.mjs`，並在瀏覽器用即時資料與固定回放檢查圖層。逐項結果見 `TEST.md`。
+
+- [x] 第四步補充｜圖台即時點位。先測單輪資料共用、附屬公車路線名稱、依實體站位彙整路線及方向、即時 API 快取，以及三種點位獨立開關和彈窗格式。更新後重跑全量 Python 與 Node 測試。
+  - 補測伺服器啟動後的第一個即時 API 回應已有首輪快取，避免新開圖台須等一個輪詢週期才出現點位。
+  - 補測 MapLibre 轉成圖磚後的字串 ID。將 ID 放在可供點擊查詢的點位屬性中，用它取回原始站牌 ETA。
+  - 雙擊 `啟動網站.cmd` 或執行 `python launch_website.py`。後端完成首輪採集才開放服務，之後每 45 秒更新公車 GPS、ETA 和 YouBike。站牌座標與路線對照先快取六小時，GPS 與 ETA 與既有走廊判定共用下載。
+  - 地圖右上角「點位圖層」有即時公車、公車站牌和 YouBike，預設全開。點擊重疊的點位可在同一個彈窗查看各筆資料。已開啟的彈窗跟著快取更新。缺少路線名稱時顯示來源代碼，沒有 ETA 時顯示來源狀態或「暫無預估」。
+  - 依原驗收流程重跑全量測試，並在 Windows Chrome 驗證即時資料、操作與輪詢。結果見 TEST.md。
+
+- [x] 第四步補充｜獨立執行的雙北公車即時資料採集。先測兩市 GPS 和 ETA gzip、全路線採集、同站同路線同方向的最早到站秒數、未提供預估的狀態、個別來源失敗，以及 45 秒輪詢間隔。執行 `python -m unittest discover -s tests -p "test_collect_bus.py" -v`。
+  - 從專案根目錄執行 `python collect_bus.py`，使用 Python 3.12，無須另外安裝套件。啟動後立即採集，每 45 秒將雙北 GPS、ETA 與來源狀態加寫到 `bus_snapshots.jsonl`，按 Ctrl+C 停止。使用 `--output 路徑` 可指定輸出位置，使用 `--once` 可只採集一輪。
+  - 快照依城市分成 `vehicles` 和 `stop_etas`。GPS 保留來源車號、定位時間及經緯度。ETA 按路線、站牌與方向分組，`eta_seconds` 為最短的非負預估秒數，沒有秒數時填 `null` 並保留來源資料。獨立採集不套用看板的路線篩選。來源失敗時記錄錯誤，下一輪會再次擷取。
+  - 重跑全量 Python 與 Node 測試，並以四個雙北公開端點實測，結果見 TEST.md。
+
+- [x] Windows 看板啟動。雙擊根目錄的 `啟動網站.cmd`，由 `launch_website.py` 啟動 Uvicorn 並在就緒後開啟瀏覽器。使用 Python 3.12；首次若缺後端套件，執行 `python -m pip install fastapi==0.116.1 uvicorn==0.35.0`。網站使用期間保留命令視窗，按 Ctrl+C 停止。啟動測試及全量自動回歸已通過，實機驗收狀態見 TEST.md。捷運站點及出口圖層另一步處理。
+
+- [x] 第一步｜免費底圖與地圖操作。先用 Node 的測試驗證圖磚樣式、署名、路橋水系、單一圖層可見性、主題切換、疊圖保留及互動設定，再建置最小 MapLibre 頁面。執行 `node --test tests/basemap.test.mjs` 並依 VERIFY.md 在瀏覽器驗收。
+  - 已新增 `basemap.style.json`、`basemap.mjs` 與 `index.html`。預設採 OpenFreeMap 深色向量，NLSC 兩種底圖可使用同一顆按鈕切換原色與深色。驗收公車線可透過 `/?verify=1` 顯示。
+  - 四項自動測試及 Windows Chrome 暫存單頁的實機操作通過。使用者在下一輪確認第一步驗收完成，細節見 TEST.md。
+- [ ] 第二步｜離線自行車路網與時間矩陣。先寫半徑邊界、多筆配對、方向、Polyline、引擎故障及可重現性測試，再新增裁切及 Docker 說明與 `build_spatial_matrix.py`。完成後重跑第一步全部驗收。
+  - 補充自動測試使用 WGS84 橢球距離檢查 100／150 公尺邊界、CSV 驗證、Valhalla POST 內容、無路徑與 API 故障的差別，以及兩個 JSON 的一致性。執行 `python -m unittest discover -s tests -p "test_*.py" -v`。
+  - 已新增 `build_spatial_matrix.py`、`requirements-routing.txt` 及 `ROUTING.md`。路網遵照固定映像 digest、明確 bbox 和高程資料建構步驟。矩陣採來源及目的 ID 查表，兩個檔案共同輸出到一次建置的快照目錄。
+  - 路由 5 項及前端回歸 4 項自動測試通過。R1–R4 的真實資料及 Docker 驗收仍待執行，詳細結果見 TEST.md。
+  - 公車與 YouBike 2.0 站點先預留 CSV。以 Python `csv.reader` 驗證 `data/bus.csv` 與 `data/bike.csv` 各只有一列 `id,lon,lat`。此項檢查只用於交付空白模板。
+  - [x] 交付兩份空白 CSV，並更新資料填入說明。正式站點資料與真實矩陣驗收待後續執行。
+- [ ] 第三步｜臺北捷運整合。先以固定站點及時間測試步行路網出口選擇、進站及換線時間、末班車邊界與跨日、替代交通及營運中斷，再建立 `mrt_module.py` 與三份空白資料。以 `python -m unittest discover -s tests -p "test_mrt_module.py" -v` 驗證。
+  - 已建立出口與時間查詢、末班車風險及營運狀態介面。資料格式、載入方式及驗收指令見 MRT.md。
+  - 捷運 8 項自動測試、既有 9 項回歸測試及三份空白資料載入檢查通過。官方時刻快照、Valhalla 實際步行路網及即時狀態／夜間公車來源待驗證。
+- [ ] 第四步｜雙北轉乘卡關看板骨架。先建立公車及 YouBike 正規化、3 分鐘視窗、ETA、庫存與省時邊界、ASGI 快取 API、回放及前端情境測試，再新增後端與前端程式。依 VERIFY.md 的 W1–W4 驗收並重跑先前測試。
+  - 補做回放滑桿只有一筆快照、即時位置，以及縮放按鈕與目前可見圖層一致的回歸測試。先執行 `node --test tests/dashboard.test.mjs` 確認新增案例失敗。
+  - 區段可以只在走廊結束站填 `corridor_ids`。先測試中途未標註站、明確空陣列與尾端無標註站，確認 1.3 倍只用於已標記的卡關區段，並核對既有 5 分鐘邊界案例。
+  - 臺北與新北的公車 GPS、ETA 和路線 ID 是不同發布入口。補測雙來源合併，以及任一城市 GPS 中斷時保留另一城的樣本並在來源狀態回報中斷。
+  - 補測 `route_ids.json` 可擴充過濾範圍。正式公車路線仍由使用者的走廊和站序資料決定，空白模板不預填路線對照。
+  - [x] 看板程式與自動測試。兩市公車來源分開更新，再合併至快取。歷史滑桿位置 0 為即時，其餘位置對應各快照。縮放按鈕依目前情境的可見資料啟用。
+  - 在 Python 3.12 環境執行 `python -m pip install --index-url https://pypi.org/simple fastapi==0.116.1 uvicorn==0.35.0`。從專案根目錄執行 `python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000`，以瀏覽器開啟 `http://127.0.0.1:8000/`。全量 Python 回歸另需 `requirements-routing.txt`。
+  - 全量回歸執行 `python -m unittest discover -s tests -p "test_*.py" -v` 及 `node --test tests/basemap.test.mjs tests/dashboard.test.mjs`。Windows 沙箱的非同步測試使用程序內事件迴圈，細節見 TEST.md。
+  - W1 已用兩市官方快照驗證欄位及正規化。W2、W3 的正式走廊與替代路線快照，以及 W4 的正式 HTTP 入口驗收仍待執行。看板的走廊、站序、替代路線和回放檔保留空白範本。
+  - 補上看板的原有底圖控制。先測三種底圖的 UI、共用模組的 HTTP 入口，以及切換底圖與主題時保留交通圖層，再接回既有地圖切換邏輯。執行 `node --test tests/basemap.test.mjs tests/dashboard.test.mjs`。
+  - [x] 看板地圖左上角已接回底圖選單和 NLSC 明暗按鈕。共用切換模組放在 `frontend/basemap.mjs`，原底圖頁也沿用這個模組。執行中的 FastAPI 可直接從靜態目錄載入。已在 `http://127.0.0.1:8000/` 實測切換及即時站點保留。
+  - 新北 YouBike 的市府 API 發生連線錯誤時，補測以營運方公開資料替代。驗證新北的行政區與站號、借還庫存、更新時間，以及市府 API 正常時優先使用原資料。
+  - [x] 已加入新北 YouBike 營運方備援。Chrome 取得公開 JSON 後，以同一後端解析路徑驗證 1,633 個新北站點。重新啟動既有 Uvicorn 程序後才會讀取更新的 Python 程式。正式 `/api/live` 啟用備援後的連續輪詢待驗。
+
+### 第三步補充：匯入捷運出口
+
+- [x] 先測試 CP950 CSV 的出口編號、電梯與坡道，再匯入正式出口和設施資料。Python 與 Node 全量回歸結果見 TEST.md。
+
+```powershell
+python import_mrt_exits.py "捷運資料/臺北捷運車站出入口座標_1150804.csv" "捷運資料/臺北捷運車站出入口無障礙電梯、無障礙坡道GPS座標.csv" "data/mrt_exits.csv"
+```
+
+- [x] 使用營運路線車站表匯入末班車。先測站碼、方向、跨日及非每日資料的處理，再執行下列指令。來源標示每日營運的 245 筆均寫入平日與假日欄位，特殊日期待有正式資料再填。回歸結果見 TEST.md。
+
+```powershell
+$lastTrainCsv = Get-ChildItem -LiteralPath '捷運資料' -File -Filter '*FirstLast*.csv'
+$stationCodesCsv = Get-ChildItem -LiteralPath '捷運資料' -File -Filter '*_NEW_fixed.csv'
+python import_mrt_timetable.py $lastTrainCsv.FullName $stationCodesCsv.FullName 'data/mrt_last_trains.json'
+```
+
+- [x] 匯入站間行駛時間。先測相同秒數去重、不同秒數拒絕、有向路段及既有站型和換線資料保留，再執行下列指令。只將來源的行駛秒數寫入 `segments`。停靠時間保留在原始 CSV，換線時間和站型待有效資料補齊。
+
+```powershell
+$travelCsv = Get-ChildItem -LiteralPath '捷運資料' -File -Filter '*1150830*.csv'
+python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.json'
+```

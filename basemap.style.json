@@ -1,0 +1,396 @@
+{
+  "version": 8,
+  "name": "雙北交通底圖",
+  "center": [
+    121.54,
+    25.055
+  ],
+  "zoom": 11.5,
+  "sources": {
+    "emap": {
+      "type": "raster",
+      "tiles": [
+        "https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}"
+      ],
+      "scheme": "xyz",
+      "tileSize": 256,
+      "maxzoom": 19,
+      "bounds": [
+        118,
+        20.5,
+        123.5,
+        27.5
+      ],
+      "attribution": "<a href=\"https://maps.nlsc.gov.tw/\" target=\"_blank\" rel=\"noopener\">內政部國土測繪中心</a>"
+    },
+    "photo2": {
+      "type": "raster",
+      "tiles": [
+        "https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/{z}/{y}/{x}"
+      ],
+      "scheme": "xyz",
+      "tileSize": 256,
+      "maxzoom": 19,
+      "bounds": [
+        118,
+        20.5,
+        123.5,
+        27.5
+      ],
+      "attribution": "<a href=\"https://maps.nlsc.gov.tw/\" target=\"_blank\" rel=\"noopener\">內政部國土測繪中心</a>"
+    },
+    "openfreemap": {
+      "type": "vector",
+      "url": "https://tiles.openfreemap.org/planet/latest",
+      "attribution": "<a href=\"https://openfreemap.org/\" target=\"_blank\" rel=\"noopener\">OpenFreeMap</a> · <a href=\"https://openmaptiles.org/\" target=\"_blank\" rel=\"noopener\">© OpenMapTiles</a> · <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\" rel=\"noopener\">© OpenStreetMap contributors</a>"
+    }
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": {
+        "background-color": "#22262b"
+      }
+    },
+    {
+      "id": "green-spaces",
+      "type": "fill",
+      "source": "openfreemap",
+      "source-layer": "landuse",
+      "paint": {
+        "fill-color": "#29322f"
+      },
+      "minzoom": 9,
+      "filter": [
+        "match",
+        [
+          "get",
+          "class"
+        ],
+        [
+          "park",
+          "cemetery",
+          "grass",
+          "recreation_ground"
+        ],
+        true,
+        false
+      ]
+    },
+    {
+      "id": "water",
+      "type": "fill",
+      "source": "openfreemap",
+      "source-layer": "water",
+      "paint": {
+        "fill-color": "#203a48"
+      },
+      "filter": [
+        "==",
+        [
+          "geometry-type"
+        ],
+        "Polygon"
+      ]
+    },
+    {
+      "id": "waterways",
+      "type": "line",
+      "source": "openfreemap",
+      "source-layer": "waterway",
+      "paint": {
+        "line-color": "#355263",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          9,
+          0.7,
+          15,
+          2.1,
+          20,
+          5
+        ]
+      },
+      "minzoom": 9,
+      "filter": [
+        "==",
+        [
+          "geometry-type"
+        ],
+        "LineString"
+      ]
+    },
+    {
+      "id": "local-roads",
+      "type": "line",
+      "source": "openfreemap",
+      "source-layer": "transportation",
+      "paint": {
+        "line-color": "#464d55",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          10,
+          0.4,
+          15,
+          1.45,
+          20,
+          5
+        ]
+      },
+      "filter": [
+        "all",
+        [
+          "match",
+          [
+            "get",
+            "class"
+          ],
+          [
+            "motorway",
+            "trunk",
+            "primary",
+            "secondary",
+            "tertiary",
+            "minor",
+            "service",
+            "track",
+            "path"
+          ],
+          true,
+          false
+        ],
+        [
+          "!=",
+          [
+            "get",
+            "brunnel"
+          ],
+          "bridge"
+        ]
+      ],
+      "minzoom": 10,
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      }
+    },
+    {
+      "id": "major-roads",
+      "type": "line",
+      "source": "openfreemap",
+      "source-layer": "transportation",
+      "paint": {
+        "line-color": "#73777b",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          6,
+          0.45,
+          12,
+          1.55,
+          16,
+          3.4,
+          20,
+          9
+        ]
+      },
+      "filter": [
+        "all",
+        [
+          "match",
+          [
+            "get",
+            "class"
+          ],
+          [
+            "motorway",
+            "trunk",
+            "primary",
+            "secondary",
+            "tertiary"
+          ],
+          true,
+          false
+        ],
+        [
+          "!=",
+          [
+            "get",
+            "brunnel"
+          ],
+          "bridge"
+        ]
+      ],
+      "minzoom": 6,
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      }
+    },
+    {
+      "id": "bridge-casing",
+      "type": "line",
+      "source": "openfreemap",
+      "source-layer": "transportation",
+      "paint": {
+        "line-color": "#1b2127",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          9,
+          1.6,
+          14,
+          3.8,
+          20,
+          11
+        ]
+      },
+      "filter": [
+        "all",
+        [
+          "match",
+          [
+            "get",
+            "class"
+          ],
+          [
+            "motorway",
+            "trunk",
+            "primary",
+            "secondary",
+            "tertiary",
+            "minor",
+            "service",
+            "track",
+            "path"
+          ],
+          true,
+          false
+        ],
+        [
+          "==",
+          [
+            "get",
+            "brunnel"
+          ],
+          "bridge"
+        ]
+      ],
+      "minzoom": 9,
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      }
+    },
+    {
+      "id": "bridges",
+      "type": "line",
+      "source": "openfreemap",
+      "source-layer": "transportation",
+      "paint": {
+        "line-color": "#91979b",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          9,
+          0.8,
+          14,
+          2.5,
+          20,
+          7.5
+        ]
+      },
+      "filter": [
+        "all",
+        [
+          "match",
+          [
+            "get",
+            "class"
+          ],
+          [
+            "motorway",
+            "trunk",
+            "primary",
+            "secondary",
+            "tertiary",
+            "minor",
+            "service",
+            "track",
+            "path"
+          ],
+          true,
+          false
+        ],
+        [
+          "==",
+          [
+            "get",
+            "brunnel"
+          ],
+          "bridge"
+        ]
+      ],
+      "minzoom": 9,
+      "layout": {
+        "line-cap": "round",
+        "line-join": "round"
+      }
+    },
+    {
+      "id": "emap",
+      "type": "raster",
+      "source": "emap",
+      "layout": {
+        "visibility": "none"
+      },
+      "paint": {
+        "raster-brightness-min": 0,
+        "raster-brightness-max": 1,
+        "raster-saturation": 0,
+        "raster-contrast": 0
+      }
+    },
+    {
+      "id": "photo2",
+      "type": "raster",
+      "source": "photo2",
+      "layout": {
+        "visibility": "none"
+      },
+      "paint": {
+        "raster-brightness-min": 0,
+        "raster-brightness-max": 1,
+        "raster-saturation": 0,
+        "raster-contrast": 0
+      }
+    }
+  ]
+}
