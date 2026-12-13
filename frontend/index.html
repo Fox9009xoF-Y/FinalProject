@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>雙北轉乘卡關看板</title>
   <link rel="stylesheet" href="./style.css?v=metro-launch">
-  <script defer src="./app.js?v=metro-launch"></script>
+  <script defer src="./app.js?v=metro-labels"></script>
 </head>
 <body>
   <header class="top">
@@ -65,8 +65,7 @@
           <button id="metro-view" type="button" disabled>只看捷運</button>
           <label><input id="layer-mrt_routes" type="checkbox" checked disabled><i class="dot mrt-route" aria-hidden="true"></i>捷運路線</label>
           <label><input id="layer-mrt_stations" type="checkbox" checked disabled><i class="dot mrt-station" aria-hidden="true"></i>捷運車站</label>
-          <label><input id="layer-mrt_exits" type="checkbox" disabled><i class="dot mrt-exit" aria-hidden="true"></i>捷運出口</label>
-          <small class="muted">路線以相鄰站直線示意。車站位置依出口座標估算。</small>
+          <label><input id="layer-mrt_exits" type="checkbox" checked disabled><i class="dot mrt-exit" aria-hidden="true"></i>捷運出口</label>
           <small id="mrt-status" role="status"></small>
         </fieldset>
         <fieldset class="point-layers">

@@ -32,6 +32,6 @@ class WebsiteServer(uvicorn.Server):
 
 
 if __name__ == "__main__":
-    server = WebsiteServer(uvicorn.Config("backend.main:app", host="127.0.0.1", port=8000), page="/?view=metro")
+    server = WebsiteServer(uvicorn.Config("backend.main:app", host="127.0.0.1", port=8000), page="/?view=all")
     server.run()
     sys.exit(0 if server.started else 1)

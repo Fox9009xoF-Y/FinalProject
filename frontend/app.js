@@ -9,6 +9,9 @@ const GRAY = "#858b91";
 const POINT_LAYERS = ["bus_vehicles", "bus_stops", "youbike"];
 const MRT_LAYERS = ["mrt_routes", "mrt_stations", "mrt_exits"];
 const CLICK_POINT_LAYERS = [...POINT_LAYERS, "mrt_stations", "mrt_exits"];
+const MRT_LABEL_FIELDS = { mrt_exits: "label", mrt_stations: "name" };
+const MRT_STATION_WHITE = "#f8fbff";
+const LABEL_PAINT = { "text-color": "#fff", "text-halo-color": "#13191d", "text-halo-width": 1 };
 
 function bikeColor(rent, active, fresh) {
   if (!active || !fresh || !Number.isFinite(rent) || rent < 0) return GRAY;
@@ -57,7 +60,11 @@ function visibleFeatures(snapshot, mode, visible = {}) {
 function bindPointLayers(map, controls, onChange, ids = POINT_LAYERS) {
   for (const id of ids) {
     const input = controls[id];
-    const update = () => map.setLayoutProperty(id, "visibility", input.checked ? "visible" : "none");
+    const update = () => {
+      const visibility = input.checked ? "visible" : "none";
+      map.setLayoutProperty(id, "visibility", visibility);
+      if (MRT_LABEL_FIELDS[id]) map.setLayoutProperty(`${id}_labels`, "visibility", visibility);
+    };
     input.addEventListener("change", () => { update(); onChange(); });
     input.disabled = false;
     update();
@@ -65,18 +72,16 @@ function bindPointLayers(map, controls, onChange, ids = POINT_LAYERS) {
 }
 
 function bindMetroView(button, controls, onChange, startInMetro = false) {
-  let previous = null;
+  let metroOnly = false;
   button.addEventListener("click", () => {
-    const metroOnly = previous === null;
-    const entries = Object.entries(controls);
-    const selection = previous ?? Object.fromEntries(entries.map(([id]) => [id, MRT_LAYERS.includes(id)]));
-    previous = metroOnly ? Object.fromEntries(entries.map(([id, input]) => [id, input.checked])) : null;
-    for (const [id, input] of entries) {
-      if (input.checked === selection[id]) continue;
-      input.checked = selection[id];
+    metroOnly = !metroOnly;
+    for (const [id, input] of Object.entries(controls)) {
+      const checked = !metroOnly || MRT_LAYERS.includes(id);
+      if (input.checked === checked) continue;
+      input.checked = checked;
       input.dispatchEvent(new Event("change"));
     }
-    button.textContent = metroOnly ? "恢復原圖層" : "只看捷運";
+    button.textContent = metroOnly ? "恢復預設圖層" : "只看捷運";
     onChange(metroOnly);
   });
   button.disabled = false;
@@ -153,6 +158,39 @@ function addBusImages(map) {
   }
 }
 
+function addStationSplitImages(map, stations) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 20;
+  const ctx = canvas.getContext("2d");
+  for (const { properties: { color, secondary_color: lower } } of stations.features) {
+    const id = `mrt-station-${color}-${lower}`;
+    if (!lower || map.hasImage(id)) continue;
+    ctx.clearRect(0, 0, 20, 20);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(10, 10, 10, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 20, 10);
+    ctx.fillStyle = lower;
+    ctx.fillRect(0, 10, 20, 10);
+    ctx.restore();
+    map.addImage(id, ctx.getImageData(0, 0, 20, 20), { pixelRatio: 2 });
+  }
+}
+
+function pointLabelLayout(field, offset) {
+  return { "text-field": ["get", field], "text-font": ["Noto Sans Regular"], "text-size": 12,
+    "text-anchor": "bottom", "text-offset": [0, offset], "text-rotation-alignment": "viewport",
+    "text-allow-overlap": false };
+}
+
+function updateMetroStationStyle(map, controls) {
+  const colored = !controls.mrt_routes.checked;
+  map.setPaintProperty("mrt_stations", "circle-color", colored ? ["get", "color"] : MRT_STATION_WHITE);
+  map.setLayoutProperty("mrt_station_splits", "visibility", colored && controls.mrt_stations.checked ? "visible" : "none");
+}
+
 function addMapLayers(map) {
   for (const id of ["corridors", "advice-route", ...POINT_LAYERS, ...MRT_LAYERS]) {
     map.addSource(id, { type: "geojson", data: EMPTY });
@@ -182,11 +220,9 @@ function addMapLayers(map) {
       "icon-image": ["case", ["has", "heading"], "bus-arrow", "bus-square"],
       "icon-rotate": ["coalesce", ["get", "heading"], 0],
       "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true,
-      "text-field": ["get", "route_name"], "text-font": ["Noto Sans Regular"], "text-size": 12,
-      "text-anchor": "bottom", "text-offset": [0, -0.9], "text-rotation-alignment": "viewport",
-      "text-allow-overlap": false, "text-optional": true,
+      ...pointLabelLayout("route_name", -0.9), "text-optional": true,
     },
-    paint: { "text-color": "#fff", "text-halo-color": "#13191d", "text-halo-width": 1 },
+    paint: LABEL_PAINT,
   });
   map.addLayer({
     id: "mrt_routes", type: "line", source: "mrt_routes",
@@ -200,9 +236,21 @@ function addMapLayers(map) {
   });
   map.addLayer({
     id: "mrt_stations", type: "circle", source: "mrt_stations",
-    paint: { "circle-color": "#f8fbff", "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 1.8, 11, 3, 14, 5],
+    paint: { "circle-color": MRT_STATION_WHITE, "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 1.8, 11, 3, 14, 5],
       "circle-stroke-color": "#263648", "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 9, 0.7, 14, 2] },
   });
+  map.addLayer({
+    id: "mrt_station_splits", type: "symbol", source: "mrt_stations",
+    filter: ["!=", ["get", "secondary_color"], ""],
+    layout: { visibility: "none",
+      "icon-image": ["concat", "mrt-station-", ["get", "color"], "-", ["get", "secondary_color"]],
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 9, 0.36, 11, 0.6, 14, 1],
+      "icon-allow-overlap": true, "icon-ignore-placement": true },
+  });
+  for (const [id, field] of Object.entries(MRT_LABEL_FIELDS)) {
+    map.addLayer({ id: `${id}_labels`, type: "symbol", source: id,
+      layout: pointLabelLayout(field, -0.64), paint: LABEL_PAINT });
+  }
 }
 
 function painted(data, color) {
@@ -225,7 +273,8 @@ function pointSourceData(data, { color, vehicle } = {}) {
 }
 
 function mapHits(map, point) {
-  const hits = map.queryRenderedFeatures(point, { layers: [...CLICK_POINT_LAYERS, "corridors", "mrt_routes"] });
+  const labels = Object.keys(MRT_LABEL_FIELDS).map(id => `${id}_labels`);
+  const hits = map.queryRenderedFeatures(point, { layers: [...CLICK_POINT_LAYERS, ...labels, "corridors", "mrt_routes"] });
   if (hits.length) return hits;
   const { x, y } = point;
   return map.queryRenderedFeatures([[x - 6, y - 6], [x + 6, y + 6]], { layers: ["mrt_exits"] });
@@ -311,6 +360,7 @@ function startDashboard() {
   }
 
   function onLayerChange() {
+    updateMetroStationStyle(state.map, layerControls);
     updateFitControl();
     updatePointPopup();
   }
@@ -318,8 +368,10 @@ function startDashboard() {
   async function loadMrtLayers(map) {
     try {
       state.mrtLayers = await getJson("/api/mrt-map");
+      addStationSplitImages(map, state.mrtLayers.mrt_stations);
       for (const id of MRT_LAYERS) map.getSource(id).setData(state.mrtLayers[id]);
       bindPointLayers(map, layerControls, onLayerChange, MRT_LAYERS);
+      updateMetroStationStyle(map, layerControls);
       bindMetroView(ui["metro-view"], layerControls, metroOnly => {
         state.metroOnly = metroOnly;
         for (const id of ["corridors", "advice-route"]) {
@@ -517,11 +569,11 @@ function startDashboard() {
         loadMrtLayers(map);
         map.on("click", event => {
           const hits = mapHits(map, event.point);
-          const points = hits.filter(feature => CLICK_POINT_LAYERS.includes(feature.layer.id));
+          const points = hits.filter(feature => CLICK_POINT_LAYERS.includes(feature.layer.source));
           if (points.length) {
             const seen = new Map();
             for (const feature of points) {
-              const layer = feature.layer.id;
+              const layer = feature.layer.source;
               const id = feature.properties.id ?? feature.id;
               if (id != null) seen.set(JSON.stringify([layer, id]), { layer, id });
             }
@@ -567,6 +619,7 @@ function startDashboard() {
 
 if (typeof module !== "undefined") {
   module.exports = { bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures,
-    bindPointLayers, bindMetroView, metroFitPadding, vehicleDetails, arrivalDetails, pointSourceData, addMapLayers, mapHits };
+    bindPointLayers, bindMetroView, metroFitPadding, vehicleDetails, arrivalDetails, pointSourceData,
+    addMapLayers, mapHits, updateMetroStationStyle };
 }
 if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", startDashboard);

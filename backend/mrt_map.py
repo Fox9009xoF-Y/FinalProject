@@ -18,6 +18,7 @@ LINES = {
     "BL": ("板南線", "#529fff"),
     "Y": ("環狀線", "#f7d747"),
 }
+UNKNOWN_LINE_COLOR = "#8999a5"
 
 
 def build_mrt_map(network, station_source):
@@ -48,7 +49,7 @@ def build_mrt_map(network, station_source):
 
     routes = []
     for line, pairs in edges.items():
-        name, color = LINES.get(line, (line, "#8999a5"))
+        name, color = LINES.get(line, (line, UNKNOWN_LINE_COLOR))
         coordinates = [
             [station_positions[start], station_positions[end]]
             for start, end in pairs.values()
@@ -59,14 +60,20 @@ def build_mrt_map(network, station_source):
                            "geometry": {"type": "MultiLineString", "coordinates": coordinates},
                            "properties": {"name": name, "color": color}})
 
-    stations = [
-        point_feature(name, position, id=name, name=name, codes="、".join(sorted(codes[name])),
-                      lines="、".join(LINES.get(line, (line, None))[0] for line in sorted(station_lines[name])))
-        for name, position in station_positions.items()
-    ]
+    stations = []
+    for name, position in station_positions.items():
+        lines = [LINES.get(line, (line, UNKNOWN_LINE_COLOR)) for line in sorted(station_lines[name])]
+        colors = list(dict.fromkeys(color for _, color in lines))
+        stations.append(point_feature(
+            name, position, id=name, name=name, codes="、".join(sorted(codes[name])),
+            lines="、".join(line_name for line_name, _ in lines),
+            color=colors[0] if colors else UNKNOWN_LINE_COLOR,
+            secondary_color=colors[1] if len(colors) > 1 else "",
+        ))
     exits = [
         point_feature(exit.id, exit.location, id=exit.id, name=exit.name, station=exit.station,
-                      exit_id=exit.exit_id, accessible=exit.accessible, has_elevator=exit.has_elevator)
+                      exit_id=exit.exit_id, label="".join(filter(str.isdecimal, exit.exit_id)),
+                      accessible=exit.accessible, has_elevator=exit.has_elevator)
         for group in network.exits.values() for exit in group
     ]
     return {"mrt_routes": collection(routes), "mrt_stations": collection(stations), "mrt_exits": collection(exits)}
