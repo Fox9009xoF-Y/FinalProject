@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from mrt_module import MrtNetwork, check_last_train_risk
 
 from .fetcher import DashboardCollector, FeedSample, TAIPEI, decode_payload, parse_timestamp
+from .mrt_map import build_mrt_map
 from .routing_engine import POLL_INTERVAL_SECONDS, TrafficHistory, advise, collection
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -107,6 +108,11 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
     if collector is None:
         collector = DashboardCollector(local_json("route_ids.json")["route_names"])
     mrt = MrtNetwork.from_directory(ROOT / "data")
+    mrt_map = None
+    try:
+        mrt_map = build_mrt_map(mrt, ROOT / "捷運資料" / "臺北捷運營運路線車站資料服務_NEW_fixed.csv")
+    except (OSError, ValueError, KeyError):
+        LOGGER.exception("無法載入捷運地圖資料")
 
     async def refresh_once():
         try:
@@ -157,6 +163,12 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
     @app.get("/api/live")
     async def live():
         return cache.snapshot(clock())
+
+    @app.get("/api/mrt-map")
+    async def metro_map():
+        if mrt_map is None:
+            raise HTTPException(status_code=503, detail="捷運圖層暫時無法載入")
+        return mrt_map
 
     @app.get("/api/replay-catalog")
     async def replay_catalog():

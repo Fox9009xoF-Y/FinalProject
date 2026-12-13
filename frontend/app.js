@@ -7,6 +7,8 @@ const SCENARIOS = {
 const EMPTY = { type: "FeatureCollection", features: [] };
 const GRAY = "#858b91";
 const POINT_LAYERS = ["bus_vehicles", "bus_stops", "youbike"];
+const MRT_LAYERS = ["mrt_routes", "mrt_stations", "mrt_exits"];
+const CLICK_POINT_LAYERS = [...POINT_LAYERS, "mrt_stations", "mrt_exits"];
 
 function bikeColor(rent, active, fresh) {
   if (!active || !fresh || !Number.isFinite(rent) || rent < 0) return GRAY;
@@ -48,11 +50,12 @@ function visibleFeatures(snapshot, mode, visible = {}) {
   const data = snapshot || {};
   const { kind } = SCENARIOS[mode];
   const corridors = (data.corridors || EMPTY).features.filter(feature => !kind || feature.properties.kind === kind);
-  return corridors.concat(POINT_LAYERS.flatMap(id => visible[id] === false ? [] : (data[id] || EMPTY).features));
+  return corridors.concat([...POINT_LAYERS, ...MRT_LAYERS]
+    .flatMap(id => visible[id] === false ? [] : (data[id] || EMPTY).features));
 }
 
-function bindPointLayers(map, controls, onChange) {
-  for (const id of POINT_LAYERS) {
+function bindPointLayers(map, controls, onChange, ids = POINT_LAYERS) {
+  for (const id of ids) {
     const input = controls[id];
     const update = () => map.setLayoutProperty(id, "visibility", input.checked ? "visible" : "none");
     input.addEventListener("change", () => { update(); onChange(); });
@@ -128,9 +131,14 @@ function addBusImages(map) {
 }
 
 function addMapLayers(map) {
-  for (const id of ["corridors", "advice-route", ...POINT_LAYERS]) {
+  for (const id of ["corridors", "advice-route", ...POINT_LAYERS, ...MRT_LAYERS]) {
     map.addSource(id, { type: "geojson", data: EMPTY });
   }
+  map.addLayer({
+    id: "mrt_routes", type: "line", source: "mrt_routes",
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": ["get", "color"], "line-width": 3.5, "line-opacity": 0.88 },
+  });
   map.addLayer({
     id: "corridors", type: "line", source: "corridors",
     layout: { "line-cap": "round", "line-join": "round" },
@@ -162,6 +170,16 @@ function addMapLayers(map) {
     },
     paint: { "text-color": "#fff", "text-halo-color": "#13191d", "text-halo-width": 1 },
   });
+  map.addLayer({
+    id: "mrt_exits", type: "circle", source: "mrt_exits",
+    paint: { "circle-color": "#d5adff", "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 2, 16, 5],
+      "circle-stroke-color": "#29203d", "circle-stroke-width": 1 },
+  });
+  map.addLayer({
+    id: "mrt_stations", type: "circle", source: "mrt_stations",
+    paint: { "circle-color": "#f8fbff", "circle-radius": 5,
+      "circle-stroke-color": "#263648", "circle-stroke-width": 2 },
+  });
 }
 
 function painted(data, color) {
@@ -183,6 +201,13 @@ function pointSourceData(data, { color, vehicle } = {}) {
   }) };
 }
 
+function mapHits(map, point) {
+  const hits = map.queryRenderedFeatures(point, { layers: [...CLICK_POINT_LAYERS, "corridors", "mrt_routes"] });
+  if (hits.length) return hits;
+  const { x, y } = point;
+  return map.queryRenderedFeatures([[x - 6, y - 6], [x + 6, y + 6]], { layers: ["mrt_exits"] });
+}
+
 function putDetails(parent, rows) {
   const list = document.createElement("dl");
   for (const [label, value] of rows) {
@@ -198,26 +223,30 @@ function putDetails(parent, rows) {
 function startDashboard() {
   const ui = Object.fromEntries([
     "map", "map-status", "basemap", "basemap-theme", "fit-data", "scenario-info", "replay-slider", "replay-caption", "resume-live",
-    "snapshot-status", "advice-form", "advice-result", "night-fields", "request-advice", "scenario-buttons",
+    "snapshot-status", "advice-form", "advice-result", "night-fields", "request-advice", "scenario-buttons", "mrt-status",
   ].map(id => [id, document.getElementById(id)]));
-  const pointControls = Object.fromEntries(POINT_LAYERS.map(id => [id, document.getElementById("layer-" + id)]));
-  const pointVisibility = () => Object.fromEntries(POINT_LAYERS.map(id => [id, pointControls[id].checked]));
+  const layerControls = Object.fromEntries([...POINT_LAYERS, ...MRT_LAYERS]
+    .map(id => [id, document.getElementById("layer-" + id)]));
   const state = { scenario: "morning", replayStamp: null, stamps: [], snapshot: null, map: null,
-    mapReady: false, viewRevision: 0, adviceRevision: 0, adviceRoute: EMPTY };
+    mapReady: false, viewRevision: 0, adviceRevision: 0, adviceRoute: EMPTY, mrtLayers: {} };
+  const shownFeatures = () => visibleFeatures({ ...state.snapshot, ...state.mrtLayers }, state.scenario,
+    Object.fromEntries(Object.entries(layerControls).map(([id, input]) => [id, input.checked])));
   let selectedPoints = [];
   let pointPopup;
   const timeFormat = new Intl.DateTimeFormat("zh-TW", {
     timeZone: "Asia/Taipei", dateStyle: "short", timeStyle: "medium", hourCycle: "h23",
   });
   const formatTime = stamp => stamp ? timeFormat.format(new Date(stamp)) : "尚無資料";
+  const formatFlag = flag => flag == null ? "未知" : flag ? "有" : "無";
 
   function updatePointPopup() {
     if (!pointPopup?.isOpen()) return;
     const content = document.createElement("div");
     content.className = "point-popup";
     for (const { layer, id } of selectedPoints) {
-      if (!pointControls[layer].checked) continue;
-      const feature = state.snapshot?.[layer]?.features.find(item => (item.id ?? item.properties.id) === id);
+      if (!layerControls[layer].checked) continue;
+      const source = state.mrtLayers[layer] ?? state.snapshot?.[layer];
+      const feature = source?.features.find(item => (item.id ?? item.properties.id) === id);
       if (!feature) continue;
       const props = feature.properties;
       const section = document.createElement("section");
@@ -228,6 +257,11 @@ function startDashboard() {
         putDetails(section, vehicleDetails(props, formatTime));
       } else if (layer === "bus_stops") {
         putDetails(section, arrivalDetails(props.arrivals));
+      } else if (layer === "mrt_stations") {
+        putDetails(section, [["路線", props.lines || "未知"], ["站碼", props.codes || "未提供"]]);
+      } else if (layer === "mrt_exits") {
+        putDetails(section, [["車站", props.station], ["出口", props.exit_id],
+          ["無障礙資訊", formatFlag(props.accessible)], ["電梯", formatFlag(props.has_elevator)]]);
       } else {
         putDetails(section, [
           ["可借", props.available_rent], ["可還", props.available_return],
@@ -245,8 +279,23 @@ function startDashboard() {
   }
 
   function updateFitControl() {
-    ui["fit-data"].disabled = !window.turf ||
-      !visibleFeatures(state.snapshot, state.scenario, pointVisibility()).length;
+    ui["fit-data"].disabled = !window.turf || !shownFeatures().length;
+  }
+
+  function onLayerChange() {
+    updateFitControl();
+    updatePointPopup();
+  }
+
+  async function loadMrtLayers(map) {
+    try {
+      state.mrtLayers = await getJson("/api/mrt-map");
+      for (const id of MRT_LAYERS) map.getSource(id).setData(state.mrtLayers[id]);
+      bindPointLayers(map, layerControls, onLayerChange, MRT_LAYERS);
+      updateFitControl();
+    } catch {
+      ui["mrt-status"].textContent = "捷運圖層暫時無法載入";
+    }
   }
 
   function paintMap() {
@@ -394,7 +443,7 @@ function startDashboard() {
     }
   });
   ui["fit-data"].addEventListener("click", () => {
-    const features = visibleFeatures(state.snapshot, state.scenario, pointVisibility());
+    const features = shownFeatures();
     if (features.length && window.turf && state.mapReady) {
       state.map.fitBounds(window.turf.bbox({ type: "FeatureCollection", features }),
                           { padding: 45, maxZoom: 15, duration: 450 });
@@ -422,17 +471,15 @@ function startDashboard() {
       map.once("style.load", () => {
         addBusImages(map);
         addMapLayers(map);
-        bindPointLayers(map, pointControls, () => {
-          updateFitControl();
-          updatePointPopup();
-        });
+        bindPointLayers(map, layerControls, onLayerChange);
         if (style !== neutral) bindBasemapControls(map, ui.basemap, ui["basemap-theme"]);
         state.mapReady = true;
         ui["map-status"].textContent = "";
         paintMap();
+        loadMrtLayers(map);
         map.on("click", event => {
-          const hits = map.queryRenderedFeatures(event.point, { layers: [...POINT_LAYERS, "corridors"] });
-          const points = hits.filter(feature => POINT_LAYERS.includes(feature.layer.id));
+          const hits = mapHits(map, event.point);
+          const points = hits.filter(feature => CLICK_POINT_LAYERS.includes(feature.layer.id));
           if (points.length) {
             const seen = new Map();
             for (const feature of points) {
@@ -448,14 +495,17 @@ function startDashboard() {
             return;
           }
           pointPopup?.remove();
-          const corridor = hits.find(feature => feature.layer.id === "corridors")?.properties;
-          if (!corridor) return;
+          const line = hits.find(feature => ["corridors", "mrt_routes"].includes(feature.layer.id));
+          if (!line) return;
+          const props = line.properties;
           const node = document.createElement("div");
           const name = document.createElement("strong");
-          name.textContent = corridor.name;
+          name.textContent = props.name;
           node.append(name);
-          putDetails(node, [["車速", corridor.avg_speed == null ? "未知" : `${corridor.avg_speed} km/h`],
-                           ["交通狀態", corridor.congested ? "塞車卡關" : "目前未偵測到卡關"]]);
+          if (line.layer.id === "corridors") {
+            putDetails(node, [["車速", props.avg_speed == null ? "未知" : `${props.avg_speed} km/h`],
+              ["交通狀態", props.congested ? "塞車卡關" : "目前未偵測到卡關"]]);
+          }
           new window.maplibregl.Popup().setLngLat(event.lngLat).setDOMContent(node).addTo(map);
         });
       });
@@ -479,6 +529,6 @@ function startDashboard() {
 
 if (typeof module !== "undefined") {
   module.exports = { bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures,
-    bindPointLayers, vehicleDetails, arrivalDetails, pointSourceData, addMapLayers };
+    bindPointLayers, vehicleDetails, arrivalDetails, pointSourceData, addMapLayers, mapHits };
 }
 if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", startDashboard);
