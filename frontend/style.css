@@ -72,6 +72,7 @@ dd { margin: 0; }
 .point-layers label { display: flex; align-items: center; gap: .35rem; cursor: pointer; }
 .point-layers input { width: auto; accent-color: var(--accent); }
 .map-legend button { margin-top: .45rem; font-size: .76rem; }
+#metro-view { margin-top: 0; color: #152b25; background: var(--accent); border-color: var(--accent); font-weight: 650; }
 #map-status:not(:empty) { position: absolute; bottom: 1.4rem; left: .85rem;
   padding: .35rem .6rem; margin: 0; background: #152025ed; border-radius: .3rem; font-size: .85rem; }
 .maplibregl-popup-content { color: #152025; }

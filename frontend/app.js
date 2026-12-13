@@ -64,6 +64,28 @@ function bindPointLayers(map, controls, onChange, ids = POINT_LAYERS) {
   }
 }
 
+function bindMetroView(button, controls, onChange) {
+  let previous = null;
+  button.addEventListener("click", () => {
+    const metroOnly = previous === null;
+    const entries = Object.entries(controls);
+    const selection = previous ?? Object.fromEntries(entries.map(([id]) => [id, MRT_LAYERS.includes(id)]));
+    previous = metroOnly ? Object.fromEntries(entries.map(([id, input]) => [id, input.checked])) : null;
+    for (const [id, input] of entries) {
+      if (input.checked === selection[id]) continue;
+      input.checked = selection[id];
+      input.dispatchEvent(new Event("change"));
+    }
+    button.textContent = metroOnly ? "恢復原圖層" : "只看捷運";
+    onChange(metroOnly);
+  });
+  button.disabled = false;
+}
+
+function metroFitPadding(mapWidth, legendWidth) {
+  return { top: 68, right: Math.min(legendWidth + 20, Math.max(24, mapWidth - 124)), bottom: 36, left: 24 };
+}
+
 function directionLabel(direction) {
   return { "0": "去程", "1": "返程" }[direction] ?? "方向未提供";
 }
@@ -135,11 +157,6 @@ function addMapLayers(map) {
     map.addSource(id, { type: "geojson", data: EMPTY });
   }
   map.addLayer({
-    id: "mrt_routes", type: "line", source: "mrt_routes",
-    layout: { "line-cap": "round", "line-join": "round" },
-    paint: { "line-color": ["get", "color"], "line-width": 3.5, "line-opacity": 0.88 },
-  });
-  map.addLayer({
     id: "corridors", type: "line", source: "corridors",
     layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": ["get", "color"], "line-width": ["case", ["get", "congested"], 8, 5] },
@@ -171,14 +188,19 @@ function addMapLayers(map) {
     paint: { "text-color": "#fff", "text-halo-color": "#13191d", "text-halo-width": 1 },
   });
   map.addLayer({
+    id: "mrt_routes", type: "line", source: "mrt_routes",
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": ["get", "color"], "line-width": 4 },
+  });
+  map.addLayer({
     id: "mrt_exits", type: "circle", source: "mrt_exits",
-    paint: { "circle-color": "#d5adff", "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 2, 16, 5],
-      "circle-stroke-color": "#29203d", "circle-stroke-width": 1 },
+    paint: { "circle-color": "#d5adff", "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 1, 11, 1.6, 16, 5],
+      "circle-stroke-color": "#29203d", "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 9, 0.4, 15, 1] },
   });
   map.addLayer({
     id: "mrt_stations", type: "circle", source: "mrt_stations",
-    paint: { "circle-color": "#f8fbff", "circle-radius": 5,
-      "circle-stroke-color": "#263648", "circle-stroke-width": 2 },
+    paint: { "circle-color": "#f8fbff", "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 1.8, 11, 3, 14, 5],
+      "circle-stroke-color": "#263648", "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 9, 0.7, 14, 2] },
   });
 }
 
@@ -222,15 +244,19 @@ function putDetails(parent, rows) {
 
 function startDashboard() {
   const ui = Object.fromEntries([
-    "map", "map-status", "basemap", "basemap-theme", "fit-data", "scenario-info", "replay-slider", "replay-caption", "resume-live",
-    "snapshot-status", "advice-form", "advice-result", "night-fields", "request-advice", "scenario-buttons", "mrt-status",
+    "map", "map-status", "map-legend", "basemap", "basemap-theme", "fit-data", "scenario-info", "replay-slider", "replay-caption", "resume-live",
+    "snapshot-status", "advice-form", "advice-result", "night-fields", "request-advice", "scenario-buttons", "mrt-status", "metro-view",
   ].map(id => [id, document.getElementById(id)]));
   const layerControls = Object.fromEntries([...POINT_LAYERS, ...MRT_LAYERS]
     .map(id => [id, document.getElementById("layer-" + id)]));
   const state = { scenario: "morning", replayStamp: null, stamps: [], snapshot: null, map: null,
-    mapReady: false, viewRevision: 0, adviceRevision: 0, adviceRoute: EMPTY, mrtLayers: {} };
-  const shownFeatures = () => visibleFeatures({ ...state.snapshot, ...state.mrtLayers }, state.scenario,
-    Object.fromEntries(Object.entries(layerControls).map(([id, input]) => [id, input.checked])));
+    mapReady: false, viewRevision: 0, adviceRevision: 0, adviceRoute: EMPTY, mrtLayers: {}, metroOnly: false };
+  const shownFeatures = () => {
+    const data = { ...state.snapshot, ...state.mrtLayers };
+    if (state.metroOnly) data.corridors = EMPTY;
+    const visibility = Object.fromEntries(Object.entries(layerControls).map(([id, input]) => [id, input.checked]));
+    return visibleFeatures(data, state.scenario, visibility);
+  };
   let selectedPoints = [];
   let pointPopup;
   const timeFormat = new Intl.DateTimeFormat("zh-TW", {
@@ -292,6 +318,14 @@ function startDashboard() {
       state.mrtLayers = await getJson("/api/mrt-map");
       for (const id of MRT_LAYERS) map.getSource(id).setData(state.mrtLayers[id]);
       bindPointLayers(map, layerControls, onLayerChange, MRT_LAYERS);
+      bindMetroView(ui["metro-view"], layerControls, metroOnly => {
+        state.metroOnly = metroOnly;
+        for (const id of ["corridors", "advice-route"]) {
+          map.setLayoutProperty(id, "visibility", metroOnly ? "none" : "visible");
+        }
+        updateFitControl();
+        if (metroOnly) fitShownFeatures();
+      });
       updateFitControl();
     } catch {
       ui["mrt-status"].textContent = "捷運圖層暫時無法載入";
@@ -442,13 +476,15 @@ function startDashboard() {
       if (revision === state.adviceRevision) ui["request-advice"].disabled = false;
     }
   });
-  ui["fit-data"].addEventListener("click", () => {
+  function fitShownFeatures() {
     const features = shownFeatures();
     if (features.length && window.turf && state.mapReady) {
+      const padding = state.metroOnly ? metroFitPadding(ui.map.clientWidth, ui["map-legend"].offsetWidth) : 45;
       state.map.fitBounds(window.turf.bbox({ type: "FeatureCollection", features }),
-                          { padding: 45, maxZoom: 15, duration: 450 });
+                          { padding, maxZoom: 15, duration: 450 });
     }
-  });
+  }
+  ui["fit-data"].addEventListener("click", fitShownFeatures);
 
   async function setupMap() {
     try {
@@ -529,6 +565,6 @@ function startDashboard() {
 
 if (typeof module !== "undefined") {
   module.exports = { bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures,
-    bindPointLayers, vehicleDetails, arrivalDetails, pointSourceData, addMapLayers, mapHits };
+    bindPointLayers, bindMetroView, metroFitPadding, vehicleDetails, arrivalDetails, pointSourceData, addMapLayers, mapHits };
 }
 if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", startDashboard);
