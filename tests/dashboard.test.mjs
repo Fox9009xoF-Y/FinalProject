@@ -109,6 +109,12 @@ test("捷運出口的小點位支援附近的點擊，既有點位優先", () =>
   assert.deepEqual(mapHits(matchingMap, point), [station]);
 });
 
+test("只看捷運時的縮放範圍避開右上圖層面板", () => {
+  const { metroFitPadding } = require("../frontend/app.js");
+  assert.deepEqual(metroFitPadding(900, 205), { top: 68, right: 225, bottom: 36, left: 24 });
+  assert.deepEqual(metroFitPadding(300, 205), { top: 68, right: 176, bottom: 36, left: 24 });
+});
+
 test("站牌轉成圖磚後仍可用字串 ID 找回原始 ETA", () => {
   const { pointSourceData } = require("../frontend/app.js");
   const stop = { type: "Feature", id: "taipei:6017", geometry: { type: "Point", coordinates: [121.5, 25] },
