@@ -151,7 +151,7 @@ def map_vehicles(rows, names, city):
     vehicles = {}
     for row in rows:
         try:
-            vehicle_id, route_id = str(field(row, "BusID")), str(field(row, "RouteID"))
+            vehicle_id = str(field(row, "BusID"))
             coordinates = location(row["Longitude"], row["Latitude"])
             located_at = parse_timestamp(row["DataTime"]).isoformat()
         except (KeyError, TypeError, ValueError):
@@ -165,8 +165,10 @@ def map_vehicles(rows, names, city):
                 azimuth = float(row.get("Azimuth"))
             except (TypeError, ValueError):
                 azimuth = None
+            route_id = str(row.get("RouteID") or "").strip()
+            route_name = names.get(route_id, route_id) if route_id not in {"", "0"} else "公車調度中或離線"
             vehicles[feature_id] = point_feature(
-                feature_id, coordinates, vehicle_id=vehicle_id, route_name=names.get(route_id, route_id),
+                feature_id, coordinates, vehicle_id=vehicle_id, route_name=route_name,
                 direction=str(row.get("GoBack", "")), located_at=located_at,
                 heading=azimuth % 360 if azimuth is not None and 0 <= azimuth <= 360 else None)
     return list(vehicles.values())
