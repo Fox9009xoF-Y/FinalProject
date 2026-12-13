@@ -22,6 +22,34 @@ test("點位可獨立開關並同時出現在縮放範圍", () => {
                    ["bus_vehicles", "youbike"]);
 });
 
+test("捷運路線、車站和出口可獨立控制並納入縮放範圍", () => {
+  const { addMapLayers, bindPointLayers } = require("../frontend/app.js");
+  const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
+  const layers = new Map();
+  const sources = new Set();
+  const visibility = new Map();
+  const ids = ["mrt_routes", "mrt_stations", "mrt_exits"];
+  const controls = Object.fromEntries(ids.map(id => [id, Object.assign(new EventTarget(), { checked: true })]));
+  const map = {
+    addSource: id => sources.add(id),
+    addLayer: layer => layers.set(layer.id, layer),
+    setLayoutProperty: (id, prop, value) => visibility.set(id, value),
+  };
+  addMapLayers(map);
+  for (const id of ids) {
+    assert.match(html, new RegExp(`id="layer-${id}"`));
+    assert.ok(sources.has(id));
+    assert.equal(layers.get(id).source, id);
+  }
+  assert.equal(layers.get("mrt_routes").type, "line");
+  bindPointLayers(map, controls, () => {}, ids);
+  controls.mrt_stations.checked = false;
+  controls.mrt_stations.dispatchEvent(new Event("change"));
+  assert.deepEqual(ids.map(id => visibility.get(id)), ["visible", "none", "visible"]);
+  const data = Object.fromEntries(ids.map(id => [id, { features: [id] }]));
+  assert.deepEqual(visibleFeatures(data, "night", { mrt_stations: false }), ["mrt_routes", "mrt_exits"]);
+});
+
 test("公車及站牌彈窗保留方向，零秒與缺資料有不同顯示", () => {
   const { vehicleDetails, arrivalDetails } = require("../frontend/app.js");
   assert.deepEqual(vehicleDetails({ route_name: "307", vehicle_id: "ABC", direction: "1", located_at: "stamp" }, x => x),
