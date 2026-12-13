@@ -3,11 +3,38 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import anyio
+
 from mrt_module import MrtExit, MrtNetwork, Segment
 from test_dashboard import get_json
 
 
 class MrtMapTests(unittest.IsolatedAsyncioTestCase):
+    async def test_dashboard_revalidates_its_page_and_static_assets(self):
+        from backend.main import create_app
+
+        app = create_app(offline=True)
+        for path, query in (("/", b"view=metro"), ("/index.html", b""), ("/app.js", b""), ("/style.css", b"")):
+            with self.subTest(path=path):
+                messages = []
+
+                async def send(message):
+                    messages.append(message)
+
+                async def receive():
+                    return {"type": "http.request", "body": b""}
+
+                scope = {"type": "http", "method": "GET", "path": path, "root_path": "", "query_string": query,
+                         "headers": [], "scheme": "http", "server": ("127.0.0.1", 8000), "client": ("127.0.0.1", 1)}
+                with anyio.fail_after(5):
+                    await app(scope, receive, send)
+                self.assertEqual(messages[0]["status"], 200)
+                self.assertIn(b"no-cache", dict(messages[0]["headers"])[b"cache-control"])
+                if path == "/":
+                    body = b"".join(message.get("body", b"") for message in messages)
+                    self.assertIn(b'./app.js?v=', body)
+                    self.assertIn(b'./style.css?v=', body)
+
     async def test_dashboard_api_serves_existing_lines_stations_and_exits(self):
         from backend.main import create_app
 

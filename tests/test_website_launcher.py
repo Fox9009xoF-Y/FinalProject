@@ -30,3 +30,30 @@ class WebsiteLauncherTest(unittest.TestCase):
                 startup.side_effect = starts
                 asyncio.run(server.startup())
                 browser.assert_called_once_with("http://127.0.0.1:8123/")
+
+    def test_accepts_metro_view_launch_url(self):
+        import uvicorn
+        from launch_website import WebsiteServer
+
+        server = WebsiteServer(uvicorn.Config("backend.main:app", host="127.0.0.1", port=8000),
+                               page="/?view=metro")
+        server.started = True
+        with patch.object(uvicorn.Server, "startup", new_callable=AsyncMock), \
+             patch("launch_website.webbrowser.open") as browser:
+            asyncio.run(server.startup())
+        browser.assert_called_once_with("http://127.0.0.1:8000/?view=metro")
+
+    def test_script_default_opens_the_metro_view(self):
+        import runpy
+        import uvicorn
+
+        def run(server):
+            server.started = True
+            with patch.object(uvicorn.Server, "startup", new_callable=AsyncMock):
+                asyncio.run(server.startup())
+
+        with patch.object(uvicorn.Server, "run", autospec=True, side_effect=run), \
+             patch("webbrowser.open") as browser, self.assertRaises(SystemExit) as result:
+            runpy.run_path(str(ROOT / "launch_website.py"), run_name="__main__")
+        self.assertEqual(result.exception.code, 0)
+        browser.assert_called_once_with("http://127.0.0.1:8000/?view=metro")

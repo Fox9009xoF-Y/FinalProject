@@ -115,6 +115,21 @@ test("只看捷運時的縮放範圍避開右上圖層面板", () => {
   assert.deepEqual(metroFitPadding(300, 205), { top: 68, right: 176, bottom: 36, left: 24 });
 });
 
+test("批次檔的捷運視圖在圖層可用後自動啟用", () => {
+  const { bindMetroView } = require("../frontend/app.js");
+  const controls = { bus_vehicles: Object.assign(new EventTarget(), { checked: true }),
+    mrt_routes: Object.assign(new EventTarget(), { checked: true }),
+    mrt_exits: Object.assign(new EventTarget(), { checked: false }) };
+  const button = Object.assign(new EventTarget(), { disabled: true, textContent: "只看捷運" });
+  button.click = () => button.dispatchEvent(new Event("click"));
+  const modes = [];
+  bindMetroView(button, controls, active => modes.push(active), true);
+  assert.deepEqual(modes, [true]);
+  assert.equal(controls.bus_vehicles.checked, false);
+  assert.equal(controls.mrt_exits.checked, true);
+  assert.equal(button.textContent, "恢復原圖層");
+});
+
 test("捷運全圖縮小點位以避免站點蓋住站間線段", () => {
   const { addMapLayers } = require("../frontend/app.js");
   const layers = new Map();
