@@ -61,6 +61,24 @@ test("公車及站牌彈窗保留方向，零秒與缺資料有不同顯示", ()
   ]), [["307 去程", "即將到站"], ["307 返程", "約 2 分鐘"], ["藍1 去程", "尚未發車"]]);
 });
 
+test("捷運出口的小點位支援附近的點擊，既有點位優先", () => {
+  const { mapHits } = require("../frontend/app.js");
+  const point = { x: 30, y: 50 };
+  const exit = { layer: { id: "mrt_exits" } };
+  const station = { layer: { id: "mrt_stations" } };
+  const calls = [];
+  const map = {
+    queryRenderedFeatures(target, options) {
+      calls.push([target, options.layers]);
+      return target === point ? [] : [exit];
+    },
+  };
+  assert.deepEqual(mapHits(map, point), [exit]);
+  assert.deepEqual(calls[1], [[[24, 44], [36, 56]], ["mrt_exits"]]);
+  const matchingMap = { queryRenderedFeatures: target => target === point ? [station] : [exit] };
+  assert.deepEqual(mapHits(matchingMap, point), [station]);
+});
+
 test("站牌轉成圖磚後仍可用字串 ID 找回原始 ETA", () => {
   const { pointSourceData } = require("../frontend/app.js");
   const stop = { type: "Feature", id: "taipei:6017", geometry: { type: "Point", coordinates: [121.5, 25] },
