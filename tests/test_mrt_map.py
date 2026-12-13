@@ -54,6 +54,19 @@ class MrtMapTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(exits["頂埔:1"]["geometry"]["coordinates"], [121.4183364, 24.9593267])
         self.assertTrue(exits["頂埔:1"]["properties"]["has_elevator"])
 
+    async def test_station_colors_match_routes_and_exit_markers_use_digits(self):
+        from backend.main import create_app
+
+        _, layers = await get_json(create_app(offline=True), "/api/mrt-map", "")
+        colors = {route["id"]: route["properties"]["color"] for route in layers["mrt_routes"]["features"]}
+        stations = {feature["id"]: feature["properties"] for feature in layers["mrt_stations"]["features"]}
+        self.assertEqual([stations["台北車站"][k] for k in ("color", "secondary_color")], [colors["BL"], colors["R"]])
+        self.assertEqual(stations["淡水"]["color"], colors["R"])
+        self.assertEqual(stations["淡水"]["secondary_color"], "")
+        exits = [feature["properties"] for feature in layers["mrt_exits"]["features"]]
+        self.assertTrue(all(exit["label"].isdigit() for exit in exits))
+        self.assertIn(("M5", "5"), [(exit["exit_id"], exit["label"]) for exit in exits])
+
     def test_connections_keep_gaps_and_do_not_duplicate_reverse_routes(self):
         from backend.mrt_map import build_mrt_map
 

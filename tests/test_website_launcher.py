@@ -43,7 +43,7 @@ class WebsiteLauncherTest(unittest.TestCase):
             asyncio.run(server.startup())
         browser.assert_called_once_with("http://127.0.0.1:8000/?view=metro")
 
-    def test_script_default_opens_the_metro_view(self):
+    def test_script_default_opens_the_view_with_all_layers(self):
         import runpy
         import uvicorn
 
@@ -56,4 +56,4 @@ class WebsiteLauncherTest(unittest.TestCase):
              patch("webbrowser.open") as browser, self.assertRaises(SystemExit) as result:
             runpy.run_path(str(ROOT / "launch_website.py"), run_name="__main__")
         self.assertEqual(result.exception.code, 0)
-        browser.assert_called_once_with("http://127.0.0.1:8000/?view=metro")
+        browser.assert_called_once_with("http://127.0.0.1:8000/?view=all")

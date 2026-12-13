@@ -66,6 +66,10 @@ test("密集即時點位上方可見捷運線並可切換至只看捷運", () =>
   const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
   assert.match(html, /<button id="metro-view"[^>]*disabled>只看捷運<\/button>/);
   assert.ok(html.indexOf('id="metro-view"') < html.indexOf('id="layer-bus_vehicles"'));
+  assert.doesNotMatch(html, /路線以相鄰站直線示意/);
+  for (const id of ["bus_vehicles", "bus_stops", "youbike", "mrt_routes", "mrt_stations", "mrt_exits"]) {
+    assert.match(html, new RegExp(`id="layer-${id}"[^>]*\\bchecked\\b`));
+  }
   const layerOrder = [];
   addMapLayers({ addSource() {}, addLayer: layer => layerOrder.push(layer.id) });
   for (const id of ["bus_vehicles", "bus_stops", "youbike"]) {
@@ -84,9 +88,9 @@ test("密集即時點位上方可見捷運線並可切換至只看捷運", () =>
   button.dispatchEvent(new Event("click"));
   assert.deepEqual(checkboxes(), { bus_vehicles: false, bus_stops: false, youbike: false,
     mrt_routes: true, mrt_stations: true, mrt_exits: true });
-  assert.equal(button.textContent, "恢復原圖層");
+  assert.equal(button.textContent, "恢復預設圖層");
   button.dispatchEvent(new Event("click"));
-  assert.deepEqual(checkboxes(), previous);
+  assert.deepEqual(checkboxes(), Object.fromEntries(Object.keys(previous).map(id => [id, true])));
   assert.equal(button.textContent, "只看捷運");
   assert.deepEqual(modes, [true, false]);
 });
@@ -127,7 +131,52 @@ test("批次檔的捷運視圖在圖層可用後自動啟用", () => {
   assert.deepEqual(modes, [true]);
   assert.equal(controls.bus_vehicles.checked, false);
   assert.equal(controls.mrt_exits.checked, true);
-  assert.equal(button.textContent, "恢復原圖層");
+  assert.equal(button.textContent, "恢復預設圖層");
+});
+
+test("白色捷運站名與出口標籤和點位圖層同步顯示", () => {
+  const { addMapLayers, bindPointLayers } = require("../frontend/app.js");
+  const layers = new Map();
+  const visibility = new Map();
+  const map = { addSource() {}, addLayer: layer => layers.set(layer.id, layer),
+    setLayoutProperty: (id, key, value) => visibility.set(id, value) };
+  addMapLayers(map);
+  for (const [id, property] of [["mrt_stations", "name"], ["mrt_exits", "label"]]) {
+    const { source, layout, paint } = layers.get(`${id}_labels`);
+    assert.equal(source, id);
+    assert.deepEqual(layout["text-field"], ["get", property]);
+    assert.equal(layout["text-allow-overlap"], false);
+    assert.equal(layout["text-rotation-alignment"], "viewport");
+    assert.equal(paint["text-color"], "#fff");
+    const control = Object.assign(new EventTarget(), { checked: true });
+    bindPointLayers(map, { [id]: control }, () => {}, [id]);
+    assert.equal(visibility.get(`${id}_labels`), "visible");
+    control.checked = false;
+    control.dispatchEvent(new Event("change"));
+    assert.equal(visibility.get(`${id}_labels`), "none");
+  }
+});
+
+test("捷運路線關閉時，車站依路線上色且僅顯示可見的轉乘站分色", () => {
+  const { addMapLayers, updateMetroStationStyle } = require("../frontend/app.js");
+  const layers = new Map();
+  const style = new Map();
+  const map = { addSource() {}, addLayer: layer => layers.set(layer.id, layer),
+    setPaintProperty: (id, key, value) => style.set(`${id}:${key}`, value),
+    setLayoutProperty: (id, key, value) => style.set(`${id}:${key}`, value) };
+  addMapLayers(map);
+  assert.equal(layers.get("mrt_station_splits").source, "mrt_stations");
+  const controls = { mrt_routes: { checked: true }, mrt_stations: { checked: true } };
+  updateMetroStationStyle(map, controls);
+  assert.equal(style.get("mrt_stations:circle-color"), "#f8fbff");
+  assert.equal(style.get("mrt_station_splits:visibility"), "none");
+  controls.mrt_routes.checked = false;
+  updateMetroStationStyle(map, controls);
+  assert.deepEqual(style.get("mrt_stations:circle-color"), ["get", "color"]);
+  assert.equal(style.get("mrt_station_splits:visibility"), "visible");
+  controls.mrt_stations.checked = false;
+  updateMetroStationStyle(map, controls);
+  assert.equal(style.get("mrt_station_splits:visibility"), "none");
 });
 
 test("捷運全圖縮小點位以避免站點蓋住站間線段", () => {
