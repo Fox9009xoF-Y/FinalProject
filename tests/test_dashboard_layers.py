@@ -1,8 +1,23 @@
 from datetime import timedelta
 import unittest
 
-from backend.fetcher import BUS_HOST, BUS_NETWORKS, DashboardCollector
+from backend.fetcher import BUS_HOST, BUS_NETWORKS, DashboardCollector, map_vehicles
 from test_dashboard import BASE, bus_row, get_json
+
+
+class BusRouteLabelTests(unittest.TestCase):
+    def test_zero_or_missing_route_keeps_vehicle_and_displays_status(self):
+        base = bus_row()
+        del base["RouteID"]
+        routes = ({}, {"RouteID": None}, {"RouteID": ""}, {"RouteID": " "},
+                  {"RouteID": 0}, {"RouteID": "0"}, {"RouteID": "158019"}, {"RouteID": "12345"})
+        rows = [{**base, **route, "BusID": f"test-{i}"} for i, route in enumerate(routes)]
+        features = map_vehicles(rows, {"0": "錯誤對照", "158019": "F521"}, "new_taipei")
+
+        self.assertEqual([feature["id"] for feature in features],
+                         [f"new_taipei:test-{i}" for i in range(len(routes))])
+        self.assertEqual([feature["properties"]["route_name"] for feature in features],
+                         ["公車調度中或離線"] * 6 + ["F521", "12345"])
 
 
 class DashboardLayersTests(unittest.IsolatedAsyncioTestCase):
