@@ -179,6 +179,13 @@ test("捷運路線關閉時，車站依路線上色且僅顯示可見的轉乘�
   assert.equal(style.get("mrt_station_splits:visibility"), "none");
 });
 
+test("相鄰出口與車站標籤重疊時，車站名稱優先", () => {
+  const { addMapLayers } = require("../frontend/app.js");
+  const layers = [];
+  addMapLayers({ addSource() {}, addLayer: layer => layers.push(layer.id) });
+  assert.ok(layers.indexOf("mrt_stations_labels") > layers.indexOf("mrt_exits_labels"));
+});
+
 test("捷運全圖縮小點位以避免站點蓋住站間線段", () => {
   const { addMapLayers } = require("../frontend/app.js");
   const layers = new Map();
