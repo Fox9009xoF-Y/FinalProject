@@ -115,6 +115,19 @@ test("只看捷運時的縮放範圍避開右上圖層面板", () => {
   assert.deepEqual(metroFitPadding(300, 205), { top: 68, right: 176, bottom: 36, left: 24 });
 });
 
+test("捷運全圖縮小點位以避免站點蓋住站間線段", () => {
+  const { addMapLayers } = require("../frontend/app.js");
+  const layers = new Map();
+  addMapLayers({ addSource() {}, addLayer: layer => layers.set(layer.id, layer) });
+  for (const id of ["mrt_stations", "mrt_exits"]) {
+    const radius = layers.get(id).paint["circle-radius"];
+    assert.deepEqual(radius.slice(0, 3), ["interpolate", ["linear"], ["zoom"]]);
+    assert.equal(radius[3], 9);
+    assert.ok(radius[4] <= 2);
+    assert.ok(radius.at(-1) >= 4);
+  }
+});
+
 test("站牌轉成圖磚後仍可用字串 ID 找回原始 ETA", () => {
   const { pointSourceData } = require("../frontend/app.js");
   const stop = { type: "Feature", id: "taipei:6017", geometry: { type: "Point", coordinates: [121.5, 25] },
