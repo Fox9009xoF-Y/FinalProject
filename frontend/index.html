@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>雙北轉乘卡關看板</title>
-  <link rel="stylesheet" href="./style.css?v=metro-launch">
-  <script defer src="./app.js?v=metro-labels"></script>
+  <link rel="stylesheet" href="./style.css?v=metro-crowd-stations">
+  <script defer src="./app.js?v=metro-crowd-stations"></script>
 </head>
 <body>
   <header class="top">
@@ -14,6 +14,40 @@
   </header>
   <main class="dashboard">
     <aside class="sidebar" aria-label="情境與轉乘查詢">
+      <section aria-labelledby="mrt-schedule-title">
+        <h2 id="mrt-schedule-title">捷運列車位置</h2>
+        <p id="mrt-schedule-status" class="muted" role="status">讀取捷運列車位置…</p>
+        <ul id="mrt-schedule-list" class="mrt-schedule-list" aria-label="捷運列車位置" hidden></ul>
+        <details>
+          <summary>板南線即時轉乘</summary>
+          <form id="mrt-transfer-form">
+            <label>上車站 <select name="station" required disabled></select></label>
+            <label>終點方向 <select name="terminal" required disabled></select></label>
+            <label>預計幾分鐘後到月台 <input name="platform_minutes" type="number" min="0" max="60" step="0.5" value="3" required></label>
+            <button class="primary" type="submit" disabled>查詢板南線轉乘</button>
+          </form>
+          <p id="mrt-transfer-result" aria-live="polite"></p>
+        </details>
+      </section>
+      <section aria-labelledby="mrt-crowding-title">
+        <h2 id="mrt-crowding-title">捷運車廂擁擠程度</h2>
+        <label for="mrt-crowding-line">路線</label>
+        <select id="mrt-crowding-line">
+          <option value="https://citydashboard.taipei/embed/79/taipei">板南線</option>
+          <option value="https://citydashboard.taipei/embed/116/taipei">淡水信義線</option>
+          <option value="https://citydashboard.taipei/embed/117/taipei">中和新蘆線</option>
+          <option value="https://citydashboard.taipei/embed/68/taipei">松山新店線</option>
+          <option value="https://citydashboard.taipei/embed/217/taipei">文湖線</option>
+        </select>
+        <iframe id="mrt-crowding-frame" title="板南線擁擠程度"
+          src="https://citydashboard.taipei/embed/79/taipei" width="450" height="400"
+          allow="fullscreen" loading="lazy"></iframe>
+        <p class="muted"><a id="mrt-crowding-link" href="https://citydashboard.taipei/embed/79/taipei"
+          target="_blank" rel="noopener">另開臺北城市儀表板元件</a></p>
+        <label class="crowd-toggle"><input id="mrt-crowd-stations-toggle" type="checkbox" checked>
+          板南線車站擁擠回報（地圖空心環）</label>
+        <p id="mrt-crowd-stations-status" class="muted" role="status">等待觀測</p>
+      </section>
       <section>
         <h2>交通情境</h2>
         <div id="scenario-buttons" class="scenario-buttons">
@@ -66,6 +100,7 @@
           <label><input id="layer-mrt_routes" type="checkbox" checked disabled><i class="dot mrt-route" aria-hidden="true"></i>捷運路線</label>
           <label><input id="layer-mrt_stations" type="checkbox" checked disabled><i class="dot mrt-station" aria-hidden="true"></i>捷運車站</label>
           <label><input id="layer-mrt_exits" type="checkbox" checked disabled><i class="dot mrt-exit" aria-hidden="true"></i>捷運出口</label>
+          <label><input id="mrt-schedule-toggle" type="checkbox" checked disabled>捷運列車</label>
           <small id="mrt-status" role="status"></small>
         </fieldset>
         <fieldset class="point-layers">

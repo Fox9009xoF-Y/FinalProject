@@ -7,6 +7,74 @@ import * as basemap from "../basemap.mjs";
 const require = createRequire(import.meta.url);
 const { bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures } = require("../frontend/app.js");
 
+test("板南線估算與空結果都保留班表估算字樣", () => {
+  const { scheduleView } = require("../frontend/app.js");
+  const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
+  assert.match(html, /id="mrt-schedule-status"/);
+  assert.deepEqual(scheduleView({ status: "ok", trains: [
+    { label: "班表估算位置｜市政府站 → 國父紀念館站", terminal: "頂埔" },
+    { label: "班表估算｜停靠板橋站", terminal: "亞東醫院" },
+  ] }).rows, ["班表估算位置｜市政府站 → 國父紀念館站（往頂埔）", "班表估算｜停靠板橋站（往亞東醫院）"]);
+  assert.match(scheduleView({ status: "ok", trains: [] }).status, /班表估算.*目前無/);
+  assert.match(scheduleView({ status: "unavailable", trains: [] }).status, /班表估算.*資料不足/);
+});
+
+test("估算列車沿站間線段移動、停站時固定、抵達後消失", () => {
+  const { addMapLayers, trainPositions } = require("../frontend/app.js");
+  const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
+  assert.match(html, /id="mrt-schedule-toggle"/);
+  const layers = new Map();
+  addMapLayers({ addSource() {}, addLayer: layer => layers.set(layer.id, layer) });
+  assert.equal(layers.get("mrt_schedule_trains").source, "mrt_schedule_trains");
+  const schedule = { trains: [{ id: "BL-1", line_id: "BL", color: "#529fff", terminal: "頂埔", motion: [
+    { start: 100, end: 120, from: [121, 25], to: [122, 25], label: "班表估算位置｜甲站 → 乙站" },
+    { start: 120, end: 130, from: [122, 25], to: [122, 25], label: "班表估算｜停靠乙站" },
+  ] }] };
+  const samples = [99, 110, 125, 130].map(t => trainPositions(schedule, t).features);
+  assert.deepEqual(samples.map(features => features[0]?.geometry.coordinates),
+    [undefined, [121.5, 25], [122, 25], undefined]);
+  assert.equal(samples[2][0].properties.label, "班表估算｜停靠乙站");
+});
+
+test("北捷動態車站位置不受班表動畫時間影響，並顯示來源時間", () => {
+  const { trainPositions, scheduleView } = require("../frontend/app.js");
+  const snapshot = { status: "ok", webcorner: { BL: { status: "fresh", updated_at: "2026-12-14T10:00:00+08:00" } },
+    trains: [{ id: "observed", line_id: "BL", terminal: "頂埔", label: "北捷動態｜南港站",
+      coordinates: [121.6, 25], position_kind: "station" }] };
+  assert.deepEqual([0, 30, 60].map(t => trainPositions(snapshot, t).features[0].geometry.coordinates),
+    [[121.6, 25], [121.6, 25], [121.6, 25]]);
+  assert.match(scheduleView(snapshot).status, /北捷動態.*10:00:00/);
+});
+
+test("擁擠車站標記可獨立隱藏且不會代表列車", () => {
+  const { crowdingStationFeatures } = require("../frontend/app.js");
+  const report = { status: "observed", stations: [{ code: "BL22", name: "南港",
+    coordinates: [121.6, 25], observed_at: "2026-12-14T10:00:00+08:00" }] };
+  const [feature] = crowdingStationFeatures(report, true).features;
+  assert.equal(feature.id, "BL22");
+  assert.deepEqual(feature.geometry.coordinates, [121.6, 25]);
+  assert.match(feature.properties.label, /車站擁擠回報/);
+  assert.equal(crowdingStationFeatures(report, false).features.length, 0);
+  assert.equal(crowdingStationFeatures({ ...report, status: "stale" }, true).features.length, 0);
+});
+
+test("擁擠面板切換五條路線的官方 iframe", () => {
+  const { bindCrowdingEmbed } = require("../frontend/app.js");
+  const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
+  const root = "https://citydashboard.taipei/embed/";
+  assert.match(html, /<iframe[^>]*id="mrt-crowding-frame"/);
+  assert.deepEqual([...html.matchAll(/<option value="https:\/\/citydashboard\.taipei\/embed\/(\d+)\/taipei"/g)]
+    .map(match => Number(match[1])), [79, 116, 117, 68, 217]);
+  const control = Object.assign(new EventTarget(), { value: root + "217/taipei",
+    selectedOptions: [{ textContent: "文湖線" }] });
+  const frame = {}, link = {};
+  bindCrowdingEmbed(control, frame, link);
+  control.dispatchEvent(new Event("change"));
+  assert.equal(frame.src, root + "217/taipei");
+  assert.equal(frame.title, "文湖線擁擠程度");
+  assert.equal(link.href, frame.src);
+});
+
 test("點位可獨立開關並同時出現在縮放範圍", () => {
   const { bindPointLayers } = require("../frontend/app.js");
   const ids = ["bus_vehicles", "bus_stops", "youbike"];
