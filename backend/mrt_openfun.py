@@ -13,7 +13,6 @@ from mrt_module import TAIPEI, station_key
 
 from .mrt_map import LINES, segment_heading
 from .mrt_schedule import JSON_TIMING_SERVICES, station_label
-from .mrt_webcorner import TERMINALS
 
 
 HOST = "metro-taipei.api.openfun.dev"
@@ -23,6 +22,7 @@ MAX_AGE = timedelta(seconds=90)
 MAX_PAYLOAD_BYTES = 2_000_000
 COUNTDOWN = re.compile(r"([0-9]{2,}):([0-5][0-9])")
 FUTURE_TOLERANCE = timedelta(seconds=5)
+BL_TERMINALS = {"0": {"南港展覽館", "昆陽"}, "1": {"頂埔", "亞東醫院"}}
 HTTP_FAILURE_REASONS = {401: "unauthorized", 403: "forbidden", 429: "rate_limited"}
 
 
@@ -97,7 +97,7 @@ def decode_arrivals(payload, *, all_lines=False):
         if not station or not terminal:
             continue
         station, terminal = station_key(station), station_key(terminal)
-        direction = "" if all_lines else next((key for key, names in TERMINALS.items() if terminal in names), None)
+        direction = "" if all_lines else next((key for key, names in BL_TERMINALS.items() if terminal in names), None)
         match = COUNTDOWN.fullmatch(countdown)
         if direction is None or (match is None and countdown != "列車進站"):
             continue

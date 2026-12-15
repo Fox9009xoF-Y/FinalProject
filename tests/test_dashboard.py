@@ -151,6 +151,32 @@ class DashboardLogicTests(unittest.TestCase):
 
 
 class DashboardApiTests(unittest.IsolatedAsyncioTestCase):
+    async def test_live_stop_blends_official_eta_with_unique_approaching_bus(self):
+        from backend.main import LiveCache
+
+        cache = LiveCache([CORRIDOR])
+        time = BASE + timedelta(seconds=45)
+        stop = {"id": "taipei:P", "geometry": {"coordinates": [121.512, 25.05]}, "properties": {"arrivals": [
+            {"route_name": "234", "direction": "0", "eta_seconds": 100, "status": None},
+            {"route_name": "234", "direction": "1", "eta_seconds": 100, "status": None},
+            {"route_name": "234", "direction": "0", "eta_seconds": 0, "status": None},
+        ]}}
+        first = {**bus_row(), "route_name": "234", "city": "taipei"}
+        second = {**first, "Longitude": 121.511, "DataTime": time.isoformat()}
+        cache.update({"buses": FeedSample([first])}, BASE)
+        cache.update({"buses": FeedSample([second]), "bus_stops": FeedSample([stop])}, time)
+
+        def arrivals(now=time):
+            return cache.snapshot(now)["bus_stops"]["features"][0]["properties"]["arrivals"]
+
+        self.assertEqual(arrivals()[0]["eta_seconds"], 100)
+        self.assertEqual(arrivals()[0]["adjusted_eta_seconds"], 73)
+        self.assertNotIn("adjusted_eta_seconds", arrivals()[1])
+        self.assertNotIn("adjusted_eta_seconds", arrivals()[2])
+        self.assertNotIn("adjusted_eta_seconds", arrivals(time + timedelta(seconds=61))[0])
+        cache.update({"buses": FeedSample([second, {**second, "BusID": "another"}])}, time)
+        self.assertNotIn("adjusted_eta_seconds", arrivals()[0])
+
     async def test_corridor_bus_uses_parent_route_for_path_attribute_id(self):
         async def fetch(url):
             if url.endswith("GetRoute.gz"):

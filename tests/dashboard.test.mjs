@@ -7,10 +7,25 @@ import * as basemap from "../basemap.mjs";
 const require = createRequire(import.meta.url);
 const { bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures } = require("../frontend/app.js");
 
+test("dashboard shows revised arrival without a road speed legend or the left train list", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const html = await readFile(new URL("../frontend/index.html", import.meta.url), "utf8");
+  const css = await readFile(new URL("../frontend/style.css", import.meta.url), "utf8");
+  assert.match(html, /<h1>雙北轉乘服務網站<\/h1>/);
+  assert.doesNotMatch(html, /mrt-schedule-list|mrt-schedule-status|speed-labels/);
+  assert.match(html, /mrt-transfer-form/);
+  assert.match(html, /mrt-schedule-toggle/);
+  assert.match(css, /height:\s*100dvh/);
+  assert.match(css, /\.sidebar\s*\{[^}]*overflow-y:\s*auto/);
+  const { arrivalDetails } = require("../frontend/app.js");
+  assert.deepEqual(arrivalDetails([{ route_name: "234", direction: "0", eta_seconds: 240,
+    adjusted_eta_seconds: 152 }])[0][1], "約 3 分鐘（GPS 修正）");
+});
+
 test("板南線估算與空結果都保留班表估算字樣", () => {
   const { scheduleView } = require("../frontend/app.js");
   const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
-  assert.match(html, /id="mrt-schedule-status"/);
+  assert.match(html, /id="mrt-schedule-toggle"/);
   assert.deepEqual(scheduleView({ status: "ok", trains: [
     { label: "班表估算位置｜市政府站 → 國父紀念館站", terminal: "頂埔" },
     { label: "班表估算｜停靠板橋站", terminal: "亞東醫院" },
@@ -36,26 +51,18 @@ test("估算列車沿站間線段移動、停站時固定、抵達後消失", ()
   assert.equal(samples[2][0].properties.label, "班表估算｜停靠乙站");
 });
 
-test("北捷動態車站位置不受班表動畫時間影響，並顯示來源時間", () => {
-  const { trainPositions, scheduleView } = require("../frontend/app.js");
-  const snapshot = { status: "ok", webcorner: { BL: { status: "fresh", updated_at: "2026-12-14T10:00:00+08:00" } },
-    trains: [{ id: "observed", line_id: "BL", terminal: "頂埔", label: "北捷動態｜南港站",
-      coordinates: [121.6, 25], position_kind: "station" }] };
-  assert.deepEqual([0, 30, 60].map(t => trainPositions(snapshot, t).features[0].geometry.coordinates),
-    [[121.6, 25], [121.6, 25], [121.6, 25]]);
-  assert.match(scheduleView(snapshot).status, /北捷動態.*10:00:00/);
-});
-
-test("擁擠車站標記可獨立隱藏且不會代表列車", () => {
-  const { crowdingStationFeatures } = require("../frontend/app.js");
-  const report = { status: "observed", stations: [{ code: "BL22", name: "南港",
-    coordinates: [121.6, 25], observed_at: "2026-12-14T10:00:00+08:00" }] };
-  const [feature] = crowdingStationFeatures(report, true).features;
-  assert.equal(feature.id, "BL22");
-  assert.deepEqual(feature.geometry.coordinates, [121.6, 25]);
-  assert.match(feature.properties.label, /車站擁擠回報/);
-  assert.equal(crowdingStationFeatures(report, false).features.length, 0);
-  assert.equal(crowdingStationFeatures({ ...report, status: "stale" }, true).features.length, 0);
+test("擁擠度只留左側 iframe，沒有地圖來源、開關或背景 API", () => {
+  const { addMapLayers } = require("../frontend/app.js");
+  const layers = [];
+  const sources = [];
+  addMapLayers({ addSource: id => sources.push(id), addLayer: layer => layers.push(layer.id) });
+  assert.ok(!layers.includes("mrt_crowd_stations"));
+  assert.ok(!sources.includes("mrt_crowd_stations"));
+  const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
+  const js = readFileSync(new URL("../frontend/app.js", import.meta.url), "utf8");
+  assert.match(html, /<iframe[^>]*id="mrt-crowding-frame"/);
+  assert.doesNotMatch(html, /id="mrt-crowd-stations-(?:toggle|status)"/);
+  assert.doesNotMatch(js, /\/api\/mrt-crowd-stations/);
 });
 
 test("擁擠面板切換五條路線的官方 iframe", () => {

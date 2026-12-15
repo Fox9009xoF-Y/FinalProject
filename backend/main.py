@@ -20,9 +20,7 @@ from .mrt_openfun import (
     ArrivalCache, OpenFunClient, OpenFunHTTPError, POLL_SECONDS as ARRIVAL_POLL_SECONDS,
     circular_station_codes, transfer_arrival,
 )
-from .mrt_crowd_stations import CrowdStationBrowser, CrowdStationCache
-from .mrt_webcorner import MetroCache, POLL_SECONDS as METRO_POLL_SECONDS, WebCornerBrowser
-from .routing_engine import POLL_INTERVAL_SECONDS, TrafficHistory, advise, collection
+from .routing_engine import ARRIVAL_GPS_MAX_AGE, POLL_INTERVAL_SECONDS, TrafficHistory, advise, collection
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(__file__).resolve().parent / "data"
@@ -103,6 +101,9 @@ class LiveCache:
                 {**arrival, "eta_seconds": None, "status": None}
                 for arrival in stop["properties"]["arrivals"]
             ]}} for stop in stops]
+        elif (stops_stamp is not None and now - stops_stamp <= ARRIVAL_GPS_MAX_AGE
+              and not status["buses"]["stale"] and not status["bus_stops"]["stale"]):
+            stops = self.history.adjust_stop_arrivals(stops, now)
         return {"timestamp": self.updated_at.isoformat() if self.updated_at is not None else None,
                 "source_status": status, "corridors": self.history.geojson(now),
                 "youbike": collection(bikes), "buses": recent, "bus_stops": collection(stops),
@@ -111,8 +112,7 @@ class LiveCache:
 
 
 def create_app(*, collector=None, clock=None, corridors=None, patterns=None, candidates=None,
-               replay_snapshots=None, offline=False, metro_collector=None, crowd_collector=None,
-               arrival_collector=None):
+               replay_snapshots=None, offline=False, arrival_collector=None):
     corridors = local_json("corridors.geojson")["features"] if corridors is None else corridors
     patterns = local_json("service_patterns.json")["patterns"] if patterns is None else patterns
     candidates = local_json("bailout_candidates.json")["candidates"] if candidates is None else candidates
@@ -121,11 +121,7 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
     archive = {replay_time(row["timestamp"]): row for row in replay_snapshots}
     cache = LiveCache(corridors)
     clock = clock if clock is not None else lambda: datetime.now(TAIPEI)
-    live_browsers = not offline and collector is None
-    metro_browser = WebCornerBrowser() if live_browsers and metro_collector is None else None
-    metro_cache = MetroCache(metro_collector or metro_browser) if metro_collector or metro_browser else None
-    crowd_browser = CrowdStationBrowser() if live_browsers and crowd_collector is None else None
-    crowd_cache = CrowdStationCache(crowd_collector or crowd_browser) if crowd_collector or crowd_browser else None
+    use_live_arrivals = not offline and collector is None
     if collector is None:
         collector = DashboardCollector(local_json("route_ids.json")["route_names"])
     mrt = MrtNetwork.from_directory(ROOT / "data")
@@ -150,7 +146,7 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
         LOGGER.exception("無法載入捷運地圖資料")
 
     token = os.environ.get("OPENFUN_API_TOKEN", "").strip()
-    if arrival_collector is None and token and live_browsers:
+    if arrival_collector is None and token and use_live_arrivals:
         arrival_collector = OpenFunClient(token)
     service_timing = {}
     try:
@@ -187,28 +183,6 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
             await refresh_once()
             next_poll += POLL_INTERVAL_SECONDS
 
-    async def refresh_rendered(cache, browser, name):
-        try:
-            async with asyncio.timeout(30):
-                await cache.refresh(clock)
-        except TimeoutError:
-            cache.failed = True
-            LOGGER.warning("%s更新逾時", name)
-            if browser is not None:
-                await browser.close()
-        except (OSError, RuntimeError, ValueError, TypeError, AttributeError) as error:
-            cache.failed = True
-            LOGGER.warning("%s更新失敗：%s", name, error)
-        else:
-            return True
-        return False
-
-    async def refresh_metro_once():
-        return await refresh_rendered(metro_cache, metro_browser, "北捷動態")
-
-    async def refresh_crowd_once():
-        return await refresh_rendered(crowd_cache, crowd_browser, "板南線擁擠車站")
-
     async def refresh_arrivals_once():
         if arrival_cache.collector is None:
             return False
@@ -228,7 +202,7 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
         LOGGER.warning("歐噴即時到站更新失敗（%s）", arrival_cache.failure_reason)
         return False
 
-    async def metro_scheduler(refresh, interval=METRO_POLL_SECONDS):
+    async def metro_scheduler(refresh, interval):
         delay = interval
         loop = asyncio.get_running_loop()
         while True:
@@ -244,10 +218,6 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
         tasks = []
         try:
             if not offline:
-                if metro_cache is not None:
-                    tasks.append(asyncio.create_task(metro_scheduler(refresh_metro_once)))
-                if crowd_cache is not None:
-                    tasks.append(asyncio.create_task(metro_scheduler(refresh_crowd_once)))
                 if arrival_cache.collector is not None:
                     tasks.append(asyncio.create_task(metro_scheduler(refresh_arrivals_once, ARRIVAL_POLL_SECONDS)))
                 started = asyncio.get_running_loop().time()
@@ -260,15 +230,10 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
             for task in tasks:
                 with suppress(asyncio.CancelledError):
                     await task
-            for browser in (metro_browser, crowd_browser):
-                if browser is not None:
-                    await browser.close()
 
-    app = FastAPI(title="雙北轉乘卡關看板", lifespan=lifespan)
+    app = FastAPI(title="雙北轉乘服務網站", lifespan=lifespan)
     app.state.refresh_once = refresh_once
     app.state.interval_seconds = POLL_INTERVAL_SECONDS
-    app.state.refresh_metro_once = refresh_metro_once
-    app.state.refresh_crowd_once = refresh_crowd_once
     app.state.refresh_arrivals_once = refresh_arrivals_once
     app.state.arrival_poll_seconds = ARRIVAL_POLL_SECONDS
 
@@ -302,8 +267,6 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
         live_trains, arrivals = arrival_cache.views(now, elapsed)
         scopes = {train["scope"] for train in live_trains}
         active_lines = {train["line_id"] for train in live_trains}
-        if "BL" not in active_lines and metro_cache is not None:
-            result = metro_cache.merge(result, now, metro_stations)
         if live_trains:
             result["trains"] = [train for train in result["trains"]
                                 if train.get("scope", train["line_id"]) not in scopes] + live_trains
@@ -341,11 +304,6 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
         line = station[:2] if station[:2] in LINES else station[0]
         result = metro_wait(line, start["name"], end["name"], platform, now)
         return {**result, "platform_at": platform.isoformat()}
-
-    @app.get("/api/mrt-crowd-stations")
-    async def crowd_stations():
-        return (crowd_cache.snapshot(clock(), metro_stations) if crowd_cache is not None
-                else {"status": "waiting", "source_at": None, "stations": []})
 
     @app.get("/api/replay-catalog")
     async def replay_catalog():

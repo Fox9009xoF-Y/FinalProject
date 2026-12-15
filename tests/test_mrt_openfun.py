@@ -2,7 +2,6 @@ import unittest
 from datetime import datetime, timedelta
 
 from test_dashboard import get_json
-from test_mrt_webcorner import rendered
 
 
 NOW = datetime.fromisoformat("2026-12-14T10:00:00+08:00")
@@ -78,17 +77,13 @@ class OpenFunTests(unittest.IsolatedAsyncioTestCase):
         async def arrival():
             return next(replies)
 
-        async def webcorner():
-            return rendered(now)
-
-        app = create_app(offline=True, clock=lambda: now, arrival_collector=arrival, metro_collector=webcorner)
+        app = create_app(offline=True, clock=lambda: now, arrival_collector=arrival)
 
         async def read():
             status, payload = await get_json(app, "/api/mrt-schedule", "")
             self.assertEqual(status, 200)
             return payload, [t for t in payload["trains"] if t["line_id"] == "BL"]
 
-        await app.state.refresh_metro_once()
         await app.state.refresh_arrivals_once()
         payload, trains = await read()
         self.assertEqual(payload["arrival"]["BL"]["status"], "fresh")
@@ -105,11 +100,11 @@ class OpenFunTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("新埔", trains[0]["motion"][0]["label"])
         self.assertEqual(trains[0]["motion"][0]["end"], payload["elapsed"] + 50)
         now += timedelta(seconds=91)
-        await app.state.refresh_metro_once()
         payload, trains = await read()
         self.assertEqual(payload["arrival"]["BL"]["status"], "stale")
         self.assertEqual(payload["arrivals"], {})
-        self.assertTrue(trains[0]["id"].startswith("webcorner/"))
+        self.assertTrue(trains)
+        self.assertTrue(all(t.get("source") != "openfun" and t["motion"] for t in trains))
         await app.state.refresh_arrivals_once()
         self.assertEqual((await read())[0]["arrival"]["BL"]["status"], "error")
 

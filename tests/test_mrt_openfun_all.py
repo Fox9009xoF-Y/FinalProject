@@ -2,10 +2,39 @@ import unittest
 from datetime import timedelta
 
 from test_dashboard import get_json
-from test_mrt_openfun import NOW, row
+from test_mrt_openfun import NOW, row, stalled
 
 
 class AllMetroArrivalTests(unittest.IsolatedAsyncioTestCase):
+    async def test_missing_openfun_lines_use_timetable_and_removed_sources_have_no_endpoint(self):
+        from backend.main import create_app
+
+        now = NOW
+        red = row("台北車", "列車進站", "101", "淡水")
+        replies = iter([[red, *stalled()], [red], []])
+
+        async def collect():
+            return next(replies)
+
+        app = create_app(offline=True, clock=lambda: now, arrival_collector=collect)
+        _, baseline = await get_json(app, "/api/mrt-schedule", "")
+        lines = {train["line_id"] for train in baseline["trains"]}
+        self.assertEqual(lines, {"BL", "BR", "R", "G", "O", "Y"})
+        self.assertTrue(await app.state.refresh_arrivals_once())
+        _, live = await get_json(app, "/api/mrt-schedule", "")
+        self.assertEqual({train["line_id"] for train in live["trains"] if train.get("source") == "openfun"}, {"BL", "R"})
+        self.assertTrue(await app.state.refresh_arrivals_once())
+        _, partial = await get_json(app, "/api/mrt-schedule", "")
+        self.assertEqual(partial["trains"], live["trains"])
+        self.assertFalse(await app.state.refresh_arrivals_once())
+        _, failed = await get_json(app, "/api/mrt-schedule", "")
+        self.assertEqual(failed["trains"], baseline["trains"])
+        self.assertNotIn("webcorner", failed)
+        self.assertFalse(hasattr(app.state, "refresh_metro_once"))
+        self.assertFalse(hasattr(app.state, "refresh_crowd_once"))
+        code, _ = await get_json(app, "/api/mrt-crowd-stations", "")
+        self.assertEqual(code, 404)
+
     async def test_single_poll_services_six_lines_and_distinguishes_transfers(self):
         from backend.main import create_app
         from backend.mrt_openfun import POLL_SECONDS

@@ -369,7 +369,7 @@ class DashboardCollector:
             result = normalize_buses(rows, routes, self.route_overrides)
             if not result and not routes:
                 raise ValueError("缺少路線 ID 對照或無符合路線")
-            return result
+            return [{**row, "city": city} for row in result]
 
         names = {**self.map_names.get(city, {}), **self.route_overrides}
         buses = gps
@@ -401,7 +401,7 @@ class DashboardCollector:
             return FeedSample(combine(available) if available else None, ", ".join(errors) or None)
 
         def merge_gps(groups):
-            return list({(row["RouteID"], row["GoBack"], row["BusID"], row["DataTime"]): row
+            return list({(row["city"], row["RouteID"], row["GoBack"], row["BusID"], row["DataTime"]): row
                          for group in groups for row in group}.values())
 
         def merge_eta(groups):

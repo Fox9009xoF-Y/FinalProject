@@ -10,6 +10,7 @@ HISTORY_WINDOW = timedelta(minutes=3)
 POLL_INTERVAL_SECONDS = 45
 GPS_INTERVAL_TOLERANCE_SECONDS = 15
 MAX_GPS_SPEED_KMH = 120
+ARRIVAL_GPS_MAX_AGE = timedelta(seconds=60)
 ETA_MAX_GAP = timedelta(seconds=POLL_INTERVAL_SECONDS * 2)
 SLOW_SPEED_KMH = 10
 DELAY_FACTOR = 1.3
@@ -22,15 +23,24 @@ def collection(features=()):
 
 
 def point_to_line(lon, lat, line):
+    return line_position(lon, lat, line)[0]
+
+
+def line_position(lon, lat, line):
     lon_scale = 111_320 * math.cos(math.radians(lat))
     points = [((x - lon) * lon_scale, (y - lat) * 110_574) for x, y in line]
     closest = math.inf
+    along = traveled = 0
     for (x0, y0), (x1, y1) in zip(points, points[1:]):
         dx, dy = x1 - x0, y1 - y0
         length_squared = dx * dx + dy * dy
         ratio = max(0, min(1, -(x0 * dx + y0 * dy) / length_squared)) if length_squared else 0
-        closest = min(closest, math.hypot(x0 + ratio * dx, y0 + ratio * dy))
-    return closest
+        distance = math.hypot(x0 + ratio * dx, y0 + ratio * dy)
+        length = math.sqrt(length_squared)
+        if distance < closest:
+            closest, along = distance, traveled + ratio * length
+        traveled += length
+    return closest, along
 
 
 def gps_speed(start, end, seconds):
@@ -53,9 +63,10 @@ class TrafficHistory:
         for row in buses or ():
             stamp = parse_timestamp(row["DataTime"])
             if minimum <= stamp <= now:
-                key = (row["RouteID"], row["GoBack"], row["BusID"], stamp)
+                key = (row.get("city", ""), row["RouteID"], row["GoBack"], row["BusID"], stamp)
                 if key not in self.positions:
-                    self.positions[key] = (self.closest_corridor(row), (row["Longitude"], row["Latitude"]))
+                    self.positions[key] = (self.closest_corridor(row), (row["Longitude"], row["Latitude"]),
+                                           row.get("route_name", row["RouteID"]))
 
         if etas is not None:
             updated = {}
@@ -93,14 +104,13 @@ class TrafficHistory:
                 choices.append((distance, props["id"]))
         return min(choices, default=(math.inf, None))[1]
 
-    def geojson(self, now):
-        speeds = defaultdict(list)
+    def gps_intervals(self, now):
         previous = {}
         for key in sorted(self.positions, key=lambda key: key[-1]):
             identity, stamp = key[:-1], key[-1]
             if not now - HISTORY_WINDOW <= stamp <= now:
                 continue
-            corridor_id, position = self.positions[key]
+            corridor_id, position, _ = self.positions[key]
             before = previous.get(identity)
             previous[identity] = (stamp, corridor_id, position)
             if before is None or corridor_id is None or before[1] != corridor_id:
@@ -110,7 +120,62 @@ class TrafficHistory:
                 continue
             speed = gps_speed(before[2], position, seconds)
             if speed <= MAX_GPS_SPEED_KMH:
-                speeds[corridor_id].append(speed)
+                yield key, corridor_id, before[2], position, speed
+
+    def adjust_stop_arrivals(self, stops, now):
+        if not self.corridors:
+            return stops
+        latest = {}
+        for key, observation in self.positions.items():
+            identity, stamp = key[:-1], key[-1]
+            if now - ARRIVAL_GPS_MAX_AGE <= stamp <= now and (identity not in latest or stamp > latest[identity][0][-1]):
+                latest[identity] = key, observation
+        intervals = {key: (start, speed) for key, _, start, _, speed in self.gps_intervals(now)}
+        corridors = {item["properties"]["id"]: item for item in self.corridors}
+        by_service = defaultdict(list)
+        for key, (corridor_id, position, route_name) in latest.values():
+            if corridor_id is not None:
+                by_service[(key[0], normalize_route_name(route_name), key[2])].append((key, corridor_id, position))
+
+        def adjust(arrival, city, target):
+            seconds = arrival.get("eta_seconds")
+            if not seconds or not 0 < seconds <= 300:
+                return arrival
+            service = (city, normalize_route_name(arrival["route_name"]), str(arrival["direction"]))
+            candidates = []
+            for key, corridor_id, position in by_service.get(service, ()):
+                corridor = corridors[corridor_id]
+                line = corridor["geometry"]["coordinates"]
+                offset, to = line_position(*target, line)
+                if offset <= corridor["properties"].get("buffer_m", 75):
+                    _, here = line_position(*position, line)
+                    candidates.append((key, line, here, to))
+            if len(candidates) != 1:
+                return arrival
+            key, line, here, to = candidates[0]
+            start, speed = intervals.get(key, (None, 0))
+            if speed < 5:
+                return arrival
+            _, before = line_position(*start, line)
+            remaining = abs(to - here)
+            if abs(here - before) < 10 or remaining < 10 or (to - here) * (here - before) <= 0:
+                return arrival
+            gps_seconds = remaining * 3.6 / speed
+            correction = max(-60, min(60, (gps_seconds - seconds) / 2))
+            return {**arrival, "adjusted_eta_seconds": max(1, round(seconds + correction))}
+
+        result = []
+        for stop in stops:
+            city = stop["id"].partition(":")[0]
+            props = stop["properties"]
+            arrivals = [adjust(row, city, stop["geometry"]["coordinates"]) for row in props["arrivals"]]
+            result.append({**stop, "properties": {**props, "arrivals": arrivals}})
+        return result
+
+    def geojson(self, now):
+        speeds = defaultdict(list)
+        for _, corridor_id, _, _, speed in self.gps_intervals(now):
+            speeds[corridor_id].append(speed)
 
         features = []
         for feature in self.corridors:

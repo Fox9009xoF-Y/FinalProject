@@ -3,21 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>雙北轉乘卡關看板</title>
-  <link rel="stylesheet" href="./style.css?v=metro-crowd-stations">
-  <script defer src="./app.js?v=metro-crowd-stations"></script>
+  <title>雙北轉乘服務網站</title>
+  <link rel="stylesheet" href="./style.css?v=metro-timetable">
+  <script defer src="./app.js?v=metro-timetable"></script>
 </head>
 <body>
   <header class="top">
-    <h1>雙北轉乘卡關看板</h1>
+    <h1>雙北轉乘服務網站</h1>
     <p id="snapshot-status" class="muted" role="status">讀取即時快取…</p>
   </header>
   <main class="dashboard">
     <aside class="sidebar" aria-label="情境與轉乘查詢">
-      <section aria-labelledby="mrt-schedule-title">
-        <h2 id="mrt-schedule-title">捷運列車位置</h2>
-        <p id="mrt-schedule-status" class="muted" role="status">讀取捷運列車位置…</p>
-        <ul id="mrt-schedule-list" class="mrt-schedule-list" aria-label="捷運列車位置" hidden></ul>
+      <section aria-label="捷運即時轉乘">
         <details>
           <summary>捷運即時轉乘</summary>
           <form id="mrt-transfer-form">
@@ -45,9 +42,6 @@
           allow="fullscreen" loading="lazy"></iframe>
         <p class="muted"><a id="mrt-crowding-link" href="https://citydashboard.taipei/embed/79/taipei"
           target="_blank" rel="noopener">另開臺北城市儀表板元件</a></p>
-        <label class="crowd-toggle"><input id="mrt-crowd-stations-toggle" type="checkbox" checked>
-          板南線車站擁擠回報（地圖空心環）</label>
-        <p id="mrt-crowd-stations-status" class="muted" role="status">等待觀測</p>
       </section>
       <section>
         <h2>交通情境</h2>
@@ -110,9 +104,6 @@
           <label><input id="layer-bus_stops" type="checkbox" checked disabled><i class="dot stop" aria-hidden="true"></i>公車站牌</label>
           <label><input id="layer-youbike" type="checkbox" checked disabled><i class="dot" aria-hidden="true"></i>YouBike</label>
         </fieldset>
-        <div class="legend-title">道路時速（公車 GPS 推估）</div>
-        <div class="gradient" aria-hidden="true"></div>
-        <div class="speed-labels"><span>≤5 km/h</span><span>15</span><span>≥30</span></div>
         <div class="legend-title bike-legend-title">YouBike 可借台數</div>
         <div class="bike-legend">
           <span><i class="dot empty" aria-hidden="true"></i>0 台</span>
