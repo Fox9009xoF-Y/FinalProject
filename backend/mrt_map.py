@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from itertools import pairwise
+from math import atan2, cos, degrees, radians
 from statistics import fmean
 
 from import_mrt_timetable import station_sequences
@@ -19,6 +20,15 @@ LINES = {
     "Y": ("環狀線", "#f7d747"),
 }
 UNKNOWN_LINE_COLOR = "#8999a5"
+
+
+def segment_heading(origin, destination):
+    if origin is None or destination is None or origin == destination:
+        return None
+    lon, lat = origin
+    end_lon, end_lat = destination
+    east = (end_lon - lon) * cos(radians((lat + end_lat) / 2))
+    return degrees(atan2(east, end_lat - lat)) % 360
 
 
 def build_mrt_map(network, station_source):

@@ -1,7 +1,10 @@
 """Start the local dashboard and open it once HTTP is ready."""
 
+import os
 import sys
+import warnings
 import webbrowser
+from getpass import GetPassWarning, getpass
 
 try:
     import fastapi
@@ -11,6 +14,20 @@ except ImportError as error:
         f"{error}\nInstall dependencies with:\n"
         "python -m pip install fastapi==0.116.1 uvicorn==0.35.0"
     ) from error
+
+
+def prepare_openfun_token(read_token=getpass):
+    if (os.environ.get("OPENFUN_API_TOKEN", "").strip() or os.environ.get("DASHBOARD_OFFLINE") == "1"
+            or not sys.stdin.isatty()):
+        return
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", GetPassWarning)
+            token = read_token("歐噴 API token（輸入時不顯示，直接按 Enter 可略過）：").strip()
+    except (EOFError, GetPassWarning):
+        return
+    if token:
+        os.environ["OPENFUN_API_TOKEN"] = token
 
 
 class WebsiteServer(uvicorn.Server):
@@ -32,6 +49,8 @@ class WebsiteServer(uvicorn.Server):
 
 
 if __name__ == "__main__":
+    if "--ask-openfun-token" in sys.argv[1:]:
+        prepare_openfun_token()
     server = WebsiteServer(uvicorn.Config("backend.main:app", host="127.0.0.1", port=8000), page="/?view=all")
     server.run()
     sys.exit(0 if server.started else 1)

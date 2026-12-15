@@ -19,12 +19,13 @@
         <p id="mrt-schedule-status" class="muted" role="status">讀取捷運列車位置…</p>
         <ul id="mrt-schedule-list" class="mrt-schedule-list" aria-label="捷運列車位置" hidden></ul>
         <details>
-          <summary>板南線即時轉乘</summary>
+          <summary>捷運即時轉乘</summary>
           <form id="mrt-transfer-form">
+            <label>捷運路線 <select name="line" required disabled></select></label>
             <label>上車站 <select name="station" required disabled></select></label>
             <label>終點方向 <select name="terminal" required disabled></select></label>
             <label>預計幾分鐘後到月台 <input name="platform_minutes" type="number" min="0" max="60" step="0.5" value="3" required></label>
-            <button class="primary" type="submit" disabled>查詢板南線轉乘</button>
+            <button class="primary" type="submit" disabled>查詢捷運轉乘</button>
           </form>
           <p id="mrt-transfer-result" aria-live="polite"></p>
         </details>

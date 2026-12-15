@@ -11,7 +11,7 @@ from import_mrt_exits import source_rows
 from import_mrt_timetable import station_sequences
 from mrt_module import SERVICE_DAY_START, TAIPEI, clock_minutes, station_key
 
-from .mrt_map import LINES
+from .mrt_map import LINES, segment_heading
 
 
 # 日曆僅用來排除無法確認北捷班表的節日與補假，以免把平日表套到該日。
@@ -351,13 +351,22 @@ class MrtSchedule:
                 if not windows[0].start <= elapsed < windows[-1].end:
                     continue
                 active = next(window for window in windows if window.start <= elapsed < window.end)
-                motion = [{"start": w.start, "end": w.end, "from": positions[w.origin],
-                           "to": positions[w.destination], "label": w.label}
-                          for w in windows if w.end > elapsed and w.start <= elapsed + 8
-                          and w.origin in positions and w.destination in positions]
+                motion = []
+                for index, window in enumerate(windows):
+                    origin, destination = positions.get(window.origin), positions.get(window.destination)
+                    if window.end <= elapsed or window.start > elapsed + 8 or origin is None or destination is None:
+                        continue
+                    segment = window
+                    if window.origin == window.destination:
+                        segment = windows[index + 1] if index + 1 < len(windows) else windows[index - 1]
+                    heading = segment_heading(positions.get(segment.origin), positions.get(segment.destination))
+                    motion.append({"start": window.start, "end": window.end, "from": origin,
+                                   "to": destination, "label": window.label, "heading": heading})
+                service = route.split("-", 1)[0]
                 result["trains"].append({
                     "id": f"{service_date}/{route}/{direction}/{terminal_code}/{windows[0].start}",
                     "line_id": line, "line": name, "color": color, "direction": direction,
                     "terminal": terminal, "label": active.label, "motion": motion,
+                    "scope": service if service.endswith("_XBT") else line,
                 })
         return result

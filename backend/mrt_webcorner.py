@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 
 from mrt_module import TAIPEI
 
-from .mrt_map import LINES
+from .mrt_map import LINES, segment_heading
 
 
 BL_URL = "https://web.metro.taipei/pages2026/WebCorner/BL"
@@ -176,8 +176,21 @@ class MetroCache:
                 coordinates = ([sum(axis) / 2 for axis in zip(*(point["position"] for point in points))]
                                if segment else points[0]["position"])
                 label = f"北捷動態｜{name}（區段中點推估）" if segment else f"北捷動態｜{name}站"
+                if segment:
+                    origin, destination = (point["position"] for point in points)
+                else:
+                    station_index = STATIONS.index(train.stations[0])
+                    step = -1 if train.direction == "0" else 1
+                    next_index = station_index + step
+                    if points[0]["name"] != train.terminal and 0 <= next_index < len(STATIONS):
+                        origin, destination = coordinates, stations.get(STATIONS[next_index], {}).get("position")
+                    else:
+                        previous_index = station_index - step
+                        previous = stations.get(STATIONS[previous_index], {}) if 0 <= previous_index < len(STATIONS) else {}
+                        origin, destination = previous.get("position"), coordinates
                 overrides.append({"id": f"webcorner/BL/{index}", "line_id": "BL", "line": line, "color": color,
                                   "direction": train.direction, "terminal": train.terminal, "label": label,
+                                  "heading": segment_heading(origin, destination),
                                   "position_kind": "segment" if segment else "station", "coordinates": coordinates})
         result["webcorner"] = {"BL": {"status": status, "updated_at": updated_at}}
         if status in {"fresh", "empty"}:
