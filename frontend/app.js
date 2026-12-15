@@ -891,8 +891,8 @@ function startDashboard() {
           name.textContent = props.name;
           node.append(name);
           if (line.layer.id === "corridors") {
-            putDetails(node, [["車速", props.avg_speed == null ? "未知" : `${props.avg_speed} km/h`],
-              ["交通狀態", props.congested ? "塞車卡關" : "目前未偵測到卡關"]]);
+            putDetails(node, [["GPS 推估時速", props.avg_speed == null ? "樣本不足" : `${props.avg_speed} km/h`],
+              ["交通狀態", props.congested ? "塞車卡關" : props.avg_speed == null ? "未知" : "目前未偵測到卡關"]]);
           }
           new window.maplibregl.Popup().setLngLat(event.lngLat).setDOMContent(node).addTo(map);
         });

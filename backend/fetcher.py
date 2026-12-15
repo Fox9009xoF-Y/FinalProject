@@ -17,7 +17,7 @@ TAIPEI_BIKES = "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike
 NEW_TAIPEI_BIKES = "https://data.ntpc.gov.tw/api/datasets/010e5b15-3823-4b20-b401-b1cf000550c5/json"
 YOUBIKE_OPERATOR_STATIONS = "https://apis.youbike.com.tw/json/station-yb2.json"
 NEW_TAIPEI_OPERATOR_AREA = "05"
-TARGET_ROUTES = frozenset({"307", "262", "299", "235", "羅斯福路幹線"})
+TARGET_ROUTES = frozenset({"234", "307", "262", "299", "235", "羅斯福路幹線"})
 MAX_FEED_BYTES = 32 * 1024 * 1024
 
 
@@ -114,9 +114,12 @@ def normalize_buses(payload, route_names, extra_route_ids=()):
             if route_name not in TARGET_ROUTES and route_id not in extra_route_ids:
                 continue
             lon, lat = location(row["Longitude"], row["Latitude"])
-            speed = float(row["Speed"])
-            if not math.isfinite(speed) or speed < 0:
-                continue
+            try:
+                speed = float(row.get("Speed"))
+            except (TypeError, ValueError):
+                speed = None
+            if speed is not None and (not math.isfinite(speed) or speed < 0):
+                speed = None
             buses.append({
                 "BusID": str(field(row, "BusID")), "RouteID": route_id, "GoBack": str(row["GoBack"]),
                 "Longitude": lon, "Latitude": lat, "Speed": speed,
@@ -332,12 +335,15 @@ class DashboardCollector:
             routes = await self.capture(lambda: self.fetch(base + "GetRoute.gz"), records)
             if routes.data:
                 names = normalize_route_map(routes.data)
-                aliases = {
-                    str(row["pathAttributeId"]): str(row.get("pathAttributeName") or row["nameZh"])
-                    for row in routes.data if row.get("pathAttributeId") and row.get("nameZh")
-                }
-                self.names[city] = names
-                self.map_names[city] = {**aliases, **names}
+                canonical_aliases = {}
+                display_aliases = {}
+                for row in routes.data:
+                    path_id, name = row.get("pathAttributeId"), row.get("nameZh")
+                    if path_id and name:
+                        canonical_aliases[str(path_id)] = normalize_route_name(name)
+                        display_aliases[str(path_id)] = str(row.get("pathAttributeName") or name)
+                self.names[city] = {**canonical_aliases, **names}
+                self.map_names[city] = {**display_aliases, **names}
                 self.next_route_refresh[city] = now + timedelta(hours=6)
 
     async def refresh_stops(self, city, base, now):

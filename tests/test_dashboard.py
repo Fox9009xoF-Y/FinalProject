@@ -85,21 +85,52 @@ class DashboardLogicTests(unittest.TestCase):
         eta = packed([{"RouteID": "R1", "GoBack": "0", "StopID": "destination", "EstimateTime": 600},
                       {"RouteID": "R1", "GoBack": "0", "StopID": "ignored", "EstimateTime": -3}])
         self.assertEqual(normalize_etas(eta), {("R1", "0", "destination"): 600})
-        history.ingest(normalize_buses(packed([bus_row()]), {"R1": "307"}), {}, BASE)
-        history.ingest(normalize_buses(packed([bus_row()]), {"R1": "307"}), {}, BASE + timedelta(seconds=45))
+        later = BASE + timedelta(seconds=45)
+        history.ingest(normalize_buses(packed([bus_row(speed=55)]), {"R1": "307"}), {}, BASE)
+        history.ingest(normalize_buses(packed([bus_row(speed=55)]), {"R1": "307"}), {}, later)
+        self.assertIsNone(history.geojson(later)["features"][0]["properties"]["avg_speed"])
+        second = {**bus_row(later, speed=55), "Longitude": 121.511}
+        history.ingest(normalize_buses(packed([second, second]), {"R1": "307"}), {}, later)
         props = history.geojson(BASE + timedelta(seconds=45))["features"][0]["properties"]
-        self.assertEqual(props["avg_speed"], 8)
+        self.assertAlmostEqual(props["avg_speed"], 8.06, delta=0.03)
         self.assertEqual(props["sample_count"], 1)
         self.assertTrue(props["congested"])
         self.assertIsNone(history.geojson(BASE + timedelta(seconds=181))["features"][0]["properties"]["avg_speed"])
         for offset, expected in [(225, False), (270, False), (315, True)]:
             at = BASE + timedelta(seconds=offset)
-            history.ingest([bus_row(at, 21)], normalize_etas(eta), at)
+            history.ingest([], normalize_etas(eta), at)
             props = history.geojson(at)["features"][0]["properties"]
             self.assertEqual(props["congested"], expected)
         at = BASE + timedelta(seconds=360)
-        history.ingest([bus_row(at, 21)], {("R1", "0", "destination"): 500}, at)
+        history.ingest([], {("R1", "0", "destination"): 500}, at)
         self.assertFalse(history.geojson(at)["features"][0]["properties"]["congested"])
+
+    def test_gps_pairs_require_same_bus_direction_and_corridor_and_valid_interval(self):
+        for seconds, changes in [(29, {}), (61, {}), (45, {"BusID": "OTHER"}),
+                                 (45, {"RouteID": "OTHER"}), (45, {"GoBack": "1"}),
+                                 (45, {"Latitude": 25.06}), (30, {"Longitude": 121.52})]:
+            with self.subTest(seconds=seconds, changes=changes):
+                history = TrafficHistory([CORRIDOR])
+                time = BASE + timedelta(seconds=seconds)
+                history.ingest([bus_row()], None, BASE)
+                history.ingest([{**bus_row(time), **changes}], None, time)
+                self.assertIsNone(history.geojson(time)["features"][0]["properties"]["avg_speed"])
+
+    def test_gps_passes_without_reported_speed_and_uses_real_elapsed_time(self):
+        for seconds, expected in [(30, 12.09), (45, 8.06), (60, 6.04)]:
+            with self.subTest(seconds=seconds):
+                history = TrafficHistory([CORRIDOR])
+                time = BASE + timedelta(seconds=seconds)
+                first = bus_row(speed=-99)
+                second = {**bus_row(time), "Longitude": 121.511}
+                del second["Speed"]
+                history.ingest(normalize_buses([first, second], {"R1": "307"}), None, time)
+                self.assertAlmostEqual(history.geojson(time)["features"][0]["properties"]["avg_speed"],
+                                       expected, delta=0.03)
+        history = TrafficHistory([CORRIDOR])
+        time = BASE + timedelta(seconds=45)
+        history.ingest([bus_row(), bus_row(time)], None, time)
+        self.assertEqual(history.geojson(time)["features"][0]["properties"]["avg_speed"], 0)
 
     def test_bailout_boundary_inventory_delay_and_only_ahead(self):
         result = decision()
@@ -120,6 +151,39 @@ class DashboardLogicTests(unittest.TestCase):
 
 
 class DashboardApiTests(unittest.IsolatedAsyncioTestCase):
+    async def test_corridor_bus_uses_parent_route_for_path_attribute_id(self):
+        async def fetch(url):
+            if url.endswith("GetRoute.gz"):
+                return packed([{"Id": "10132", "nameZh": "234", "pathAttributeId": "101320",
+                                "pathAttributeName": "234往西門"}])
+            if url.endswith("GetBusData.gz"):
+                return packed([{**bus_row(), "RouteID": "101320"}])
+            return packed([])
+
+        buses, _, vehicles, _ = await DashboardCollector({}, fetch).bus_network("taipei", "blobbus/", BASE)
+        self.assertEqual([(r["RouteID"], r["route_name"]) for r in buses.data], [("101320", "234")])
+        self.assertEqual(vehicles.data[0]["properties"]["route_name"], "234往西門")
+
+    async def test_live_returns_gps_speed_for_configured_guangfu_bridge(self):
+        from backend.main import create_app
+
+        clock = [BASE]
+        async def collector():
+            lon, lat = (121.48667, 25.02271) if clock[0] == BASE else (121.48928, 25.02372)
+            row = {**bus_row(clock[0], 1), "Longitude": lon, "Latitude": lat, "RouteID": "test-id"}
+            return {"buses": FeedSample(normalize_buses([row], {"test-id": "234"}))}
+
+        app = create_app(collector=collector, clock=lambda: clock[0], offline=True)
+        await app.state.refresh_once()
+        clock[0] += timedelta(seconds=45)
+        await app.state.refresh_once()
+        status, data = await get_json(app, "/api/live", "")
+        self.assertEqual(status, 200)
+        bridge = next(f["properties"] for f in data["corridors"]["features"]
+                      if f["properties"]["id"] == "guangfu-bridge")
+        self.assertEqual(bridge["sample_count"], 1)
+        self.assertAlmostEqual(bridge["avg_speed"], 22.84, delta=0.08)
+
     async def test_new_taipei_uses_operator_feed_when_city_api_cannot_connect(self):
         from urllib.error import URLError
 
