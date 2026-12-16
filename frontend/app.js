@@ -7,6 +7,45 @@ const SCENARIOS = {
 const EMPTY = { type: "FeatureCollection", features: [] };
 const GRAY = "#858b91";
 const POINT_LAYERS = ["bus_vehicles", "bus_stops", "youbike"];
+let busRoutesPromise;
+
+function loadBusRoutes() {
+  if (!busRoutesPromise) {
+    busRoutesPromise = fetch("/bus_routes.geojson").then(response => {
+      if (!response.ok) throw Error("公車路線資料暫不可用");
+      return response.json();
+    }).catch(error => {
+      busRoutesPromise = undefined;
+      throw error;
+    });
+  }
+  return busRoutesPromise;
+}
+
+function selectVehicleRoute(vehicle, routeData) {
+  const features = routeData?.features || [];
+  const city = vehicle.city;
+  const inCity = city && features.some(feature => feature.properties.City === city)
+    ? features.filter(feature => feature.properties.City === city) : features;
+  const routeName = vehicle.RouteName || vehicle.route_name;
+  const routeByName = inCity.filter(feature => String(feature.properties.RouteName) === String(routeName));
+  const subrouteUid = vehicle.SubRouteUID || vehicle.subroute_uid;
+  const subroute = vehicle.SubRoute || vehicle.subroute;
+  let identified = [];
+  if (subrouteUid) identified = inCity.filter(feature => feature.properties.SubRouteUID &&
+    String(feature.properties.SubRouteUID) === String(subrouteUid));
+  if (!identified.length && subroute) identified = inCity.filter(feature => feature.properties.SubRoute &&
+    String(feature.properties.SubRoute) === String(subroute));
+  if (!identified.length && !subrouteUid && !subroute) identified = routeByName;
+  const direction = vehicle.direction ?? vehicle.Direction;
+  const directional = candidates => direction == null || direction === ""
+    ? [] : candidates.filter(feature => String(feature.properties.Direction) === String(direction));
+  const exact = directional(identified);
+  if (exact.length) return { features: exact, fallback: false };
+  const fallback = directional(routeByName);
+  if (fallback.length) return { features: fallback, fallback: true };
+  return { features: routeByName, fallback: true };
+}
 
 function bikeColor(rent, active, fresh) {
   if (!active || !fresh || !Number.isFinite(rent) || rent < 0) return GRAY;
@@ -128,7 +167,7 @@ function addBusImages(map) {
 }
 
 function addMapLayers(map) {
-  for (const id of ["corridors", "advice-route", ...POINT_LAYERS]) {
+  for (const id of ["corridors", "advice-route", "selected-bus-route", ...POINT_LAYERS]) {
     map.addSource(id, { type: "geojson", data: EMPTY });
   }
   map.addLayer({
@@ -139,6 +178,12 @@ function addMapLayers(map) {
   map.addLayer({
     id: "advice-route", type: "line", source: "advice-route",
     paint: { "line-color": "#8fdcff", "line-width": 5, "line-opacity": 0.9 },
+  });
+  map.addLayer({
+    id: "selected-bus-route", type: "line", source: "selected-bus-route",
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": "#ff2bd6", "line-width": 8, "line-opacity": 0.92,
+      "line-gap-width": 1 },
   });
   map.addLayer({
     id: "bus_stops", type: "circle", source: "bus_stops",
@@ -177,6 +222,9 @@ function pointSourceData(data, { color, vehicle } = {}) {
     if (color) display.color = color(properties);
     if (vehicle) {
       display.route_name = properties.route_name;
+      for (const key of ["RouteName", "SubRoute", "SubRouteUID", "direction", "Direction", "city"]) {
+        if (properties[key] != null && properties[key] !== "") display[key] = properties[key];
+      }
       if (Number.isFinite(properties.heading)) display.heading = properties.heading;
     }
     return { ...feature, properties: display };
@@ -206,6 +254,8 @@ function startDashboard() {
     mapReady: false, viewRevision: 0, adviceRevision: 0, adviceRoute: EMPTY };
   let selectedPoints = [];
   let pointPopup;
+  let routeNotice = "";
+  let routeSelectionRevision = 0;
   const timeFormat = new Intl.DateTimeFormat("zh-TW", {
     timeZone: "Asia/Taipei", dateStyle: "short", timeStyle: "medium", hourCycle: "h23",
   });
@@ -259,6 +309,7 @@ function startDashboard() {
     map.getSource("bus_vehicles").setData(pointSourceData(bus_vehicles, { vehicle: true }));
     map.getSource("bus_stops").setData(pointSourceData(bus_stops));
     map.getSource("advice-route").setData(state.adviceRoute);
+    ui["map-status"].textContent = routeNotice;
     map.setFilter("corridors", scenarioFilter(state.scenario));
     updateFitControl();
     updatePointPopup();
@@ -441,6 +492,30 @@ function startDashboard() {
               if (id != null) seen.set(JSON.stringify([layer, id]), { layer, id });
             }
             selectedPoints = [...seen.values()];
+            const vehicle = points.find(feature => feature.layer.id === "bus_vehicles");
+            const routeRevision = ++routeSelectionRevision;
+            if (vehicle) {
+              routeNotice = "載入公車路線中…";
+              ui["map-status"].textContent = routeNotice;
+              map.getSource("selected-bus-route").setData(EMPTY);
+              loadBusRoutes().then(routeData => {
+                if (routeRevision !== routeSelectionRevision) return;
+                const selected = selectVehicleRoute(vehicle.properties, routeData);
+                map.getSource("selected-bus-route").setData({ type: "FeatureCollection", features: selected.features });
+                routeNotice = selected.fallback
+                  ? selected.features.length ? "找不到相符方向或支線，已改顯示同路線軌跡。" : "公車調度中或離線，找不到可對應的路線軌跡。"
+                  : "";
+                ui["map-status"].textContent = routeNotice;
+              }).catch(error => {
+                if (routeRevision !== routeSelectionRevision) return;
+                routeNotice = error.message || "公車路線資料暫不可用";
+                ui["map-status"].textContent = routeNotice;
+              });
+            } else {
+              map.getSource("selected-bus-route").setData(EMPTY);
+              routeNotice = "";
+              ui["map-status"].textContent = "";
+            }
             pointPopup?.remove();
             pointPopup = new window.maplibregl.Popup({ closeOnClick: false })
               .setLngLat(event.lngLat).addTo(map);
@@ -448,6 +523,10 @@ function startDashboard() {
             return;
           }
           pointPopup?.remove();
+          routeSelectionRevision++;
+          map.getSource("selected-bus-route").setData(EMPTY);
+          routeNotice = "";
+          ui["map-status"].textContent = "";
           const corridor = hits.find(feature => feature.layer.id === "corridors")?.properties;
           if (!corridor) return;
           const node = document.createElement("div");
@@ -479,6 +558,6 @@ function startDashboard() {
 
 if (typeof module !== "undefined") {
   module.exports = { bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures,
-    bindPointLayers, vehicleDetails, arrivalDetails, pointSourceData, addMapLayers };
+    bindPointLayers, vehicleDetails, arrivalDetails, pointSourceData, addMapLayers, selectVehicleRoute };
 }
 if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", startDashboard);

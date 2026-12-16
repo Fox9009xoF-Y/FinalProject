@@ -69,6 +69,7 @@ class DashboardLayersTests(unittest.IsolatedAsyncioTestCase):
         vehicles = snapshot["bus_vehicles"]["features"]
         self.assertEqual(len(vehicles), 4)
         self.assertEqual({item["properties"]["route_name"] for item in vehicles}, {"307區", "藍1"})
+        self.assertEqual({item["properties"]["RouteName"] for item in vehicles}, {"307", "藍1"})
         self.assertEqual(vehicles[0]["properties"]["located_at"], BASE.isoformat())
         self.assertEqual({(item["id"].split(":")[0], item["properties"]["route_name"]):
                           item["properties"].get("heading") for item in vehicles},

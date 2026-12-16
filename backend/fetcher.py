@@ -147,7 +147,7 @@ def point_feature(feature_id, coordinates, **properties):
             "geometry": {"type": "Point", "coordinates": coordinates}, "properties": properties}
 
 
-def map_vehicles(rows, names, city):
+def map_vehicles(rows, names, city, route_names=None):
     vehicles = {}
     for row in rows:
         try:
@@ -167,9 +167,13 @@ def map_vehicles(rows, names, city):
                 azimuth = None
             route_id = str(row.get("RouteID") or "").strip()
             route_name = names.get(route_id, route_id) if route_id not in {"", "0"} else "公車調度中或離線"
+            route_geometry_name = row.get("RouteName") or (route_names or {}).get(route_id) or route_name
             vehicles[feature_id] = point_feature(
                 feature_id, coordinates, vehicle_id=vehicle_id, route_name=route_name,
-                direction=str(row.get("GoBack", "")), located_at=located_at,
+                direction=str(row.get("GoBack", row.get("Direction", ""))),
+                city={"taipei": "台北市", "new_taipei": "新北市"}.get(city, city),
+                RouteName=route_geometry_name, SubRoute=row.get("SubRoute"),
+                SubRouteUID=row.get("SubRouteUID"), located_at=located_at,
                 heading=azimuth % 360 if azimuth is not None and 0 <= azimuth <= 360 else None)
     return list(vehicles.values())
 
@@ -317,6 +321,7 @@ class DashboardCollector:
         self.fetch = fetch
         self.names = {}
         self.map_names = {}
+        self.route_geometry_names = {}
         self.next_route_refresh = {}
         self.stops = {}
         self.next_stop_refresh = {}
@@ -336,8 +341,19 @@ class DashboardCollector:
                     str(row["pathAttributeId"]): str(row.get("pathAttributeName") or row["nameZh"])
                     for row in routes.data if row.get("pathAttributeId") and row.get("nameZh")
                 }
+                geometry_names = {}
+                for row in routes.data:
+                    if not row.get("nameZh"):
+                        continue
+                    try:
+                        geometry_names[str(field(row, "Id", "ID", "id", "RouteID"))] = str(row["nameZh"])
+                    except KeyError:
+                        pass
+                    if row.get("pathAttributeId"):
+                        geometry_names[str(row["pathAttributeId"])] = str(row["nameZh"])
                 self.names[city] = names
                 self.map_names[city] = {**aliases, **names}
+                self.route_geometry_names[city] = geometry_names
                 self.next_route_refresh[city] = now + timedelta(hours=6)
 
     async def refresh_stops(self, city, base, now):
@@ -375,7 +391,8 @@ class DashboardCollector:
         return (
             buses,
             FeedSample(normalize_etas(eta.data), eta.error) if eta.data is not None else eta,
-            FeedSample(map_vehicles(gps.data, names, city), gps.error) if gps.data is not None else gps,
+            FeedSample(map_vehicles(gps.data, names, city, self.route_geometry_names.get(city, {})), gps.error)
+            if gps.data is not None else gps,
             FeedSample(map_stops(stops.data, eta.data or [], names, city), stops.error or eta.error)
             if stops.data is not None else FeedSample(error=stops.error),
         )

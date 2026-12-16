@@ -199,6 +199,10 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
     async def basemap_module():
         return FileResponse(FRONTEND / "basemap.mjs", media_type="text/javascript")
 
+    @app.get("/bus_routes.geojson", include_in_schema=False)
+    async def bus_routes():
+        return FileResponse(ROOT / "bus_routes.geojson", media_type="application/geo+json")
+
     app.mount("/", StaticFiles(directory=FRONTEND, html=True), name="dashboard")
     return app
 
