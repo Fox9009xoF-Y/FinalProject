@@ -7,6 +7,20 @@ import * as basemap from "../basemap.mjs";
 const require = createRequire(import.meta.url);
 const { bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures } = require("../frontend/app.js");
 
+test("轉乘推薦可選地圖起終點、設定起點抵達時間並在頁首顯示估算路線", () => {
+  const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
+  const app = readFileSync(new URL("../frontend/app.js", import.meta.url), "utf8");
+  assert.match(html, /<summary>轉乘推薦<\/summary>/);
+  assert.match(html, /id="pick-journey-origin"/);
+  assert.match(html, /id="pick-journey-destination"/);
+  assert.match(html, /name="available_in_minutes"/);
+  assert.match(html, />開始搜尋<\/button>/);
+  assert.match(html, /id="journey-summary"/);
+  assert.match(app, /\/api\/journey/);
+  assert.match(app, /journey-route/);
+  assert.match(app, /journeyPickTarget/);
+});
+
 test("dashboard shows revised arrival without a road speed legend or the left train list", async () => {
   const { readFile } = await import("node:fs/promises");
   const html = await readFile(new URL("../frontend/index.html", import.meta.url), "utf8");
