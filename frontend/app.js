@@ -7,6 +7,14 @@ const SCENARIOS = {
 const EMPTY = { type: "FeatureCollection", features: [] };
 const GRAY = "#858b91";
 const POINT_LAYERS = ["bus_vehicles", "bus_stops", "youbike"];
+const MRT_LAYERS = ["mrt_routes", "mrt_stations", "mrt_exits"];
+const CLICK_POINT_LAYERS = [...POINT_LAYERS, "mrt_stations", "mrt_exits"];
+const MRT_LABEL_FIELDS = { mrt_exits: "label", mrt_stations: "name" };
+const TRAIN_LAYER = "mrt_schedule_trains";
+const MRT_LINE_NAMES = { BR: "文湖線", R: "淡水信義線", G: "松山新店線", O: "中和新蘆線", BL: "板南線", Y: "環狀線" };
+const MRT_STATION_WHITE = "#f8fbff";
+const LABEL_PAINT = { "text-color": "#fff", "text-halo-color": "#13191d", "text-halo-width": 1 };
+
 let busRoutesPromise;
 
 function loadBusRoutes() {
@@ -34,9 +42,19 @@ function selectVehicleRoute(vehicle, routeData) {
   let identified = [];
   if (subrouteUid) identified = inCity.filter(feature => feature.properties.SubRouteUID &&
     String(feature.properties.SubRouteUID) === String(subrouteUid));
+  if (!identified.length && subrouteUid) {
+    identified = inCity.filter(feature => feature.properties.SubRoute === String(subrouteUid));
+  }
   if (!identified.length && subroute) identified = inCity.filter(feature => feature.properties.SubRoute &&
     String(feature.properties.SubRoute) === String(subroute));
-  if (!identified.length && !subrouteUid && !subroute) identified = routeByName;
+  if (!identified.length && !subrouteUid && !subroute) {
+    const prefix = { "台北市": "TPE", "新北市": "NWT" }[city];
+    const routeId = String(vehicle.route_id ?? "");
+    if (prefix && /^[1-9][0-9]*$/.test(routeId)) {
+      identified = inCity.filter(feature => feature.properties.SubRoute === prefix + routeId);
+    }
+    if (!identified.length) identified = routeByName;
+  }
   const direction = vehicle.direction ?? vehicle.Direction;
   const directional = candidates => direction == null || direction === ""
     ? [] : candidates.filter(feature => String(feature.properties.Direction) === String(direction));
@@ -83,21 +101,148 @@ function replayTimestamp(stamps, value) {
   return stamps[Number(value) - 1] ?? null;
 }
 
+function scheduleView({ status, trains, day_type, lines = {}, arrival = {} }) {
+  const openfun = arrival.BL;
+  const withOpenFun = openfun?.status === "fresh" && openfun.map_active !== false;
+  const sourceTime = withOpenFun && openfun.updated_at;
+  const timeLabel = sourceTime && new Intl.DateTimeFormat("zh-TW", {
+    timeZone: "Asia/Taipei", month: "numeric", day: "numeric",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+  }).format(new Date(sourceTime));
+  const blLabel = withOpenFun ? `板南線 歐噴即時到站｜位置推估${timeLabel ? `，更新 ${timeLabel}` : ""}` : "";
+  const openfunStatus = { disabled: "歐噴到站未設定", waiting: "等待歐噴到站", missing: "歐噴未回報板南線",
+    stale: "歐噴到站已過期", error: "歐噴到站未取得", fresh: "歐噴倒數可用，位置資料不足" };
+  const openfunErrors = { unauthorized: "歐噴 token 驗證失敗（401）",
+    forbidden: "歐噴 token 無捷運資料權限（403）", rate_limited: "歐噴暫時限制請求（429）",
+    timeout: "歐噴連線逾時", network: "歐噴連線失敗", response_format: "歐噴未回傳可用的到站資料",
+    upstream: "歐噴服務暫時無法提供到站資料" };
+  const otherLines = Object.entries(arrival).filter(([line, data]) => line !== "BL" && data.status === "fresh")
+    .map(([line, data]) => `${MRT_LINE_NAMES[line]} ${data.map_active ? "歐噴位置推估" : "歐噴倒數／班表位置"}`);
+  const sourceStatus = openfunErrors[openfun?.reason] ?? openfunStatus[openfun?.status];
+  const header = [!withOpenFun && sourceStatus, blLabel, ...otherLines].filter(Boolean).join("；");
+  const prefix = header ? `${header}；` : "";
+  if (status !== "ok") return { status: `${prefix}班表估算｜資料不足，暫無法估算`, rows: [] };
+  const rows = trains.map(train => `${train.label}（${train.line ? train.line + "，" : ""}往${train.terminal}）`);
+  const estimatedCount = trains.filter(train => !train.position_kind).length;
+  const summary = estimatedCount ? `${day_type === "holiday" ? "假日" : "平日"}班表，${estimatedCount} 班` : "目前無可估算列車";
+  const missing = Object.keys(lines).filter(line => lines[line] === "unavailable" &&
+    !arrival[line]?.map_active).map(line => MRT_LINE_NAMES[line] || line);
+  return { status: `${prefix}班表估算｜${summary}${missing.length ? `；${missing.join("、")}資料不足` : ""}`, rows };
+}
+
+function keepMissingTrains(previous, result, secondsSinceReceived) {
+  const previousTime = Date.parse(previous.server_time);
+  if (!Number.isFinite(previousTime)) return result;
+  const nextTime = Date.parse(result.server_time);
+  const seconds = Number.isFinite(nextTime) ? (nextTime - previousTime) / 1000 : secondsSinceReceived;
+  const elapsed = result.elapsed ?? previous.elapsed + seconds;
+  const serverTime = previousTime + seconds * 1000;
+  const shift = elapsed - (previous.elapsed + seconds);
+  const present = new Set(result.trains.map(train => train.id));
+  const observedNumbers = new Set(result.trains.filter(train => train.source === "openfun" && train.train_number)
+    .map(train => `${train.line_id}/${train.train_number}`));
+  const retained = [];
+  for (const train of previous.trains) {
+    if (train.source !== "openfun" || present.has(train.id) ||
+        observedNumbers.has(`${train.line_id}/${train.train_number}`)) continue;
+    const expires = elapsed + (Date.parse(train.updated_at) + 90_000 - serverTime) / 1000;
+    if (!Number.isFinite(expires) || expires <= elapsed) continue;
+    const waiting = "｜位置待更新";
+    const label = train.pending_until == null ? train.label + waiting : train.label;
+    const motion = train.motion?.map(window => ({ ...window, start: window.start + shift,
+      end: window.end + shift, label: train.pending_until == null ? window.label + waiting : window.label }));
+    const last = motion?.at(-1);
+    if (last && last.end < expires) {
+      motion.push({ start: last.end, end: expires, from: last.to, to: last.to, label, heading: last.heading });
+    }
+    retained.push({ ...train, label, motion, pending_until: expires });
+  }
+  return { ...result, server_time: result.server_time ?? new Date(serverTime).toISOString(),
+    elapsed, trains: [...result.trains, ...retained] };
+}
+
+function trainPositions(snapshot, elapsed) {
+  const features = [];
+  const retainedScopes = new Set(snapshot.trains.filter(train => elapsed < train.pending_until)
+    .map(train => train.scope ?? train.line_id));
+  for (const train of snapshot.trains) {
+    if (train.pending_until != null && elapsed >= train.pending_until) continue;
+    if (train.source !== "openfun" && retainedScopes.has(train.scope ?? train.line_id)) continue;
+    let coordinates = train.coordinates;
+    let label = train.label;
+    let heading = train.heading;
+    let badge = `${train.line_id} 班表推估`;
+    if (!train.position_kind || train.motion) {
+      const motion = train.motion.find(window => window.start <= elapsed && elapsed < window.end);
+      if (!motion) continue;
+      const progress = (elapsed - motion.start) / (motion.end - motion.start);
+      coordinates = motion.from.map((start, axis) => start + (motion.to[axis] - start) * progress);
+      label = motion.label;
+      heading = motion.heading ?? heading;
+      badge = train.source === "openfun" ? `${train.line_id} 歐噴｜站間推估` : `${train.line_id} 班表推估`;
+    } else if (train.source === "openfun") {
+      badge = `${train.line_id} 歐噴｜列車進站`;
+    }
+    features.push({
+      type: "Feature", id: train.id, geometry: { type: "Point", coordinates },
+      properties: { color: train.color, label, badge, line_id: train.line_id,
+        ...(Number.isFinite(heading) ? { heading } : {}),
+        line: train.line, terminal: train.terminal, updated_at: train.updated_at ?? "",
+        train_number: train.train_number ?? "" },
+    });
+  }
+  return { type: "FeatureCollection", features };
+}
+
+function bindCrowdingEmbed(control, frame, link) {
+  control.addEventListener("change", () => {
+    frame.title = `${control.selectedOptions[0].textContent.trim()}擁擠程度`;
+    frame.src = control.value;
+    link.href = control.value;
+  });
+}
+
 function visibleFeatures(snapshot, mode, visible = {}) {
   const data = snapshot || {};
   const { kind } = SCENARIOS[mode];
   const corridors = (data.corridors || EMPTY).features.filter(feature => !kind || feature.properties.kind === kind);
-  return corridors.concat(POINT_LAYERS.flatMap(id => visible[id] === false ? [] : (data[id] || EMPTY).features));
+  return corridors.concat([...POINT_LAYERS, ...MRT_LAYERS]
+    .flatMap(id => visible[id] === false ? [] : (data[id] || EMPTY).features));
 }
 
-function bindPointLayers(map, controls, onChange) {
-  for (const id of POINT_LAYERS) {
+function bindPointLayers(map, controls, onChange, ids = POINT_LAYERS) {
+  for (const id of ids) {
     const input = controls[id];
-    const update = () => map.setLayoutProperty(id, "visibility", input.checked ? "visible" : "none");
+    const update = () => {
+      const visibility = input.checked ? "visible" : "none";
+      map.setLayoutProperty(id, "visibility", visibility);
+      if (MRT_LABEL_FIELDS[id]) map.setLayoutProperty(`${id}_labels`, "visibility", visibility);
+    };
     input.addEventListener("change", () => { update(); onChange(); });
     input.disabled = false;
     update();
   }
+}
+
+function bindMetroView(button, controls, onChange, startInMetro = false) {
+  let metroOnly = false;
+  button.addEventListener("click", () => {
+    metroOnly = !metroOnly;
+    for (const [id, input] of Object.entries(controls)) {
+      const checked = !metroOnly || MRT_LAYERS.includes(id);
+      if (input.checked === checked) continue;
+      input.checked = checked;
+      input.dispatchEvent(new Event("change"));
+    }
+    button.textContent = metroOnly ? "恢復預設圖層" : "只看捷運";
+    onChange(metroOnly);
+  });
+  button.disabled = false;
+  if (startInMetro) button.click();
+}
+
+function metroFitPadding(mapWidth, legendWidth) {
+  return { top: 68, right: Math.min(legendWidth + 20, Math.max(24, mapWidth - 124)), bottom: 36, left: 24 };
 }
 
 function directionLabel(direction) {
@@ -111,9 +256,10 @@ function vehicleDetails(vehicle, formatTime) {
 
 function arrivalDetails(arrivals) {
   const statuses = { "-1": "尚未發車", "-2": "交管不停靠", "-3": "末班車已過", "-4": "今日未營運" };
-  return arrivals.map(({ route_name, direction, eta_seconds, status }) => [
+  return arrivals.map(({ route_name, direction, eta_seconds, adjusted_eta_seconds, status }) => [
     `${route_name} ${directionLabel(direction)}`,
-    eta_seconds == null ? statuses[status] ?? "暫無預估" :
+    adjusted_eta_seconds != null ? `約 ${Math.ceil(adjusted_eta_seconds / 60)} 分鐘（GPS 修正）` :
+      eta_seconds == null ? statuses[status] ?? "暫無預估" :
       eta_seconds === 0 ? "即將到站" : `約 ${Math.ceil(eta_seconds / 60)} 分鐘`,
   ]);
 }
@@ -142,18 +288,18 @@ function asset(tag, attribute, name, fallback) {
   return loadTag(tag, attribute, "./vendor/" + name).catch(() => loadTag(tag, attribute, fallback));
 }
 
-function addBusImages(map) {
+function addVehicleImages(map, prefix, color, outlineColor) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 40;
   const ctx = canvas.getContext("2d");
   ctx.scale(2, 2);
-  ctx.fillStyle = "#ffd169";
-  ctx.strokeStyle = "#13191d";
+  ctx.fillStyle = color;
+  ctx.strokeStyle = outlineColor;
   ctx.lineWidth = 1.2;
   ctx.lineJoin = "round";
   for (const [id, outline] of [
-    ["bus-arrow", [[5, 15], [5, 7], [3, 7], [10, 1], [17, 7], [15, 7], [15, 15]]],
-    ["bus-square", [[5, 5], [15, 5], [15, 15], [5, 15]]],
+    ["arrow", [[5, 15], [5, 7], [3, 7], [10, 1], [17, 7], [15, 7], [15, 15]]],
+    ["square", [[5, 5], [15, 5], [15, 15], [5, 15]]],
   ]) {
     ctx.clearRect(0, 0, 20, 20);
     ctx.beginPath();
@@ -162,12 +308,45 @@ function addBusImages(map) {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    map.addImage(id, ctx.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: 2 });
+    map.addImage(`${prefix}-${id}`, ctx.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: 2 });
   }
 }
 
+function addStationSplitImages(map, stations) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 20;
+  const ctx = canvas.getContext("2d");
+  for (const { properties: { color, secondary_color: lower } } of stations.features) {
+    const id = `mrt-station-${color}-${lower}`;
+    if (!lower || map.hasImage(id)) continue;
+    ctx.clearRect(0, 0, 20, 20);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(10, 10, 10, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 20, 10);
+    ctx.fillStyle = lower;
+    ctx.fillRect(0, 10, 20, 10);
+    ctx.restore();
+    map.addImage(id, ctx.getImageData(0, 0, 20, 20), { pixelRatio: 2 });
+  }
+}
+
+function pointLabelLayout(field, offset) {
+  return { "text-field": ["get", field], "text-font": ["Noto Sans Regular"], "text-size": 12,
+    "text-anchor": "bottom", "text-offset": [0, offset], "text-rotation-alignment": "viewport",
+    "text-allow-overlap": false };
+}
+
+function updateMetroStationStyle(map, controls) {
+  const colored = !controls.mrt_routes.checked;
+  map.setPaintProperty("mrt_stations", "circle-color", colored ? ["get", "color"] : MRT_STATION_WHITE);
+  map.setLayoutProperty("mrt_station_splits", "visibility", colored && controls.mrt_stations.checked ? "visible" : "none");
+}
+
 function addMapLayers(map) {
-  for (const id of ["corridors", "advice-route", "selected-bus-route", ...POINT_LAYERS]) {
+  for (const id of ["corridors", "advice-route", "selected-bus-route", ...POINT_LAYERS, ...MRT_LAYERS, TRAIN_LAYER]) {
     map.addSource(id, { type: "geojson", data: EMPTY });
   }
   map.addLayer({
@@ -201,12 +380,46 @@ function addMapLayers(map) {
       "icon-image": ["case", ["has", "heading"], "bus-arrow", "bus-square"],
       "icon-rotate": ["coalesce", ["get", "heading"], 0],
       "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true,
-      "text-field": ["get", "route_name"], "text-font": ["Noto Sans Regular"], "text-size": 12,
-      "text-anchor": "bottom", "text-offset": [0, -0.9], "text-rotation-alignment": "viewport",
-      "text-allow-overlap": false, "text-optional": true,
+      ...pointLabelLayout("route_name", -0.9), "text-optional": true,
     },
-    paint: { "text-color": "#fff", "text-halo-color": "#13191d", "text-halo-width": 1 },
+    paint: LABEL_PAINT,
   });
+  map.addLayer({
+    id: "mrt_routes", type: "line", source: "mrt_routes",
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": ["get", "color"], "line-width": 4 },
+  });
+  map.addLayer({
+    id: "mrt_exits", type: "circle", source: "mrt_exits",
+    paint: { "circle-color": "#d5adff", "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 1, 11, 1.6, 16, 5],
+      "circle-stroke-color": "#29203d", "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 9, 0.4, 15, 1] },
+  });
+  map.addLayer({
+    id: "mrt_stations", type: "circle", source: "mrt_stations",
+    paint: { "circle-color": MRT_STATION_WHITE, "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 1.8, 11, 3, 14, 5],
+      "circle-stroke-color": "#263648", "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 9, 0.7, 14, 2] },
+  });
+  map.addLayer({
+    id: "mrt_station_splits", type: "symbol", source: "mrt_stations",
+    filter: ["!=", ["get", "secondary_color"], ""],
+    layout: { visibility: "none",
+      "icon-image": ["concat", "mrt-station-", ["get", "color"], "-", ["get", "secondary_color"]],
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 9, 0.36, 11, 0.6, 14, 1],
+      "icon-allow-overlap": true, "icon-ignore-placement": true },
+  });
+  for (const [id, field] of Object.entries(MRT_LABEL_FIELDS)) {
+    map.addLayer({ id: `${id}_labels`, type: "symbol", source: id,
+      layout: pointLabelLayout(field, -0.64), paint: LABEL_PAINT });
+  }
+  map.addLayer({ id: TRAIN_LAYER, type: "symbol", source: TRAIN_LAYER, layout: {
+    "icon-image": ["coalesce",
+      ["image", ["concat", "metro-", ["get", "color"], "-", ["case", ["has", "heading"], "arrow", "square"]]],
+      ["image", ["case", ["has", "heading"], "bus-arrow", "bus-square"]]],
+    "icon-rotate": ["coalesce", ["get", "heading"], 0],
+    "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true,
+  } });
+  map.addLayer({ id: `${TRAIN_LAYER}_labels`, type: "symbol", source: TRAIN_LAYER,
+    layout: { ...pointLabelLayout("line_id", -0.85), "text-allow-overlap": true }, paint: LABEL_PAINT });
 }
 
 function painted(data, color) {
@@ -222,13 +435,21 @@ function pointSourceData(data, { color, vehicle } = {}) {
     if (color) display.color = color(properties);
     if (vehicle) {
       display.route_name = properties.route_name;
-      for (const key of ["RouteName", "SubRoute", "SubRouteUID", "direction", "Direction", "city"]) {
+      for (const key of ["RouteName", "SubRoute", "SubRouteUID", "route_id", "direction", "Direction", "city"]) {
         if (properties[key] != null && properties[key] !== "") display[key] = properties[key];
       }
       if (Number.isFinite(properties.heading)) display.heading = properties.heading;
     }
     return { ...feature, properties: display };
   }) };
+}
+
+function mapHits(map, point) {
+  const labels = Object.keys(MRT_LABEL_FIELDS).map(id => `${id}_labels`);
+  const hits = map.queryRenderedFeatures(point, { layers: [...CLICK_POINT_LAYERS, ...labels, "corridors", "mrt_routes"] });
+  if (hits.length) return hits;
+  const { x, y } = point;
+  return map.queryRenderedFeatures([[x - 6, y - 6], [x + 6, y + 6]], { layers: ["mrt_exits"] });
 }
 
 function putDetails(parent, rows) {
@@ -244,30 +465,118 @@ function putDetails(parent, rows) {
 }
 
 function startDashboard() {
+  const params = new URLSearchParams(location.search);
   const ui = Object.fromEntries([
-    "map", "map-status", "basemap", "basemap-theme", "fit-data", "scenario-info", "replay-slider", "replay-caption", "resume-live",
-    "snapshot-status", "advice-form", "advice-result", "night-fields", "request-advice", "scenario-buttons",
+    "map", "map-status", "map-legend", "basemap", "basemap-theme", "fit-data", "scenario-info", "replay-slider", "replay-caption", "resume-live",
+    "snapshot-status", "advice-form", "advice-result", "night-fields", "request-advice", "scenario-buttons", "mrt-status", "metro-view",
+    "mrt-schedule-toggle",
+    "mrt-crowding-line", "mrt-crowding-frame", "mrt-crowding-link",
   ].map(id => [id, document.getElementById(id)]));
-  const pointControls = Object.fromEntries(POINT_LAYERS.map(id => [id, document.getElementById("layer-" + id)]));
-  const pointVisibility = () => Object.fromEntries(POINT_LAYERS.map(id => [id, pointControls[id].checked]));
+  const layerControls = Object.fromEntries([...POINT_LAYERS, ...MRT_LAYERS]
+    .map(id => [id, document.getElementById("layer-" + id)]));
   const state = { scenario: "morning", replayStamp: null, stamps: [], snapshot: null, map: null,
-    mapReady: false, viewRevision: 0, adviceRevision: 0, adviceRoute: EMPTY };
+    mapReady: false, viewRevision: 0, adviceRevision: 0, adviceRoute: EMPTY, mrtLayers: {}, metroOnly: false };
+  const shownFeatures = () => {
+    const data = { ...state.snapshot, ...state.mrtLayers };
+    if (state.metroOnly) data.corridors = EMPTY;
+    const visibility = Object.fromEntries(Object.entries(layerControls).map(([id, input]) => [id, input.checked]));
+    return visibleFeatures(data, state.scenario, visibility);
+  };
   let selectedPoints = [];
   let pointPopup;
-  let routeNotice = "";
   let routeSelectionRevision = 0;
+  let routeNotice = "";
+  let trainSnapshot = { trains: [] };
+  let scheduleReceived = 0;
+  let lastTrainFrame = 0;
+  let trainsRendered = false;
   const timeFormat = new Intl.DateTimeFormat("zh-TW", {
     timeZone: "Asia/Taipei", dateStyle: "short", timeStyle: "medium", hourCycle: "h23",
   });
   const formatTime = stamp => stamp ? timeFormat.format(new Date(stamp)) : "尚無資料";
+  const formatFlag = flag => flag == null ? "未知" : flag ? "有" : "無";
+
+  bindCrowdingEmbed(ui["mrt-crowding-line"], ui["mrt-crowding-frame"], ui["mrt-crowding-link"]);
+
+  const transferForm = document.getElementById("mrt-transfer-form");
+  const transferResult = document.getElementById("mrt-transfer-result");
+  const transferLine = transferForm.elements.line;
+  const boarding = transferForm.elements.station;
+  const terminal = transferForm.elements.terminal;
+  const queryTransfer = transferForm.querySelector("button");
+  const metroMap = getJson("/api/mrt-map");
+  Promise.all([metroMap, getJson("/api/mrt-transfer-options")]).then(([{ mrt_stations }, destinations]) => {
+    const stations = new Map(mrt_stations.features.flatMap(({ properties }) =>
+      properties.codes.split("、").filter(Boolean).map(code => [code, properties.name])));
+    const options = codes => codes.map(code => new Option(`${stations.get(code)} ${code}`, code));
+    const stationsWithService = Object.keys(destinations ?? {}).sort();
+    const lines = Object.keys(MRT_LINE_NAMES).filter(line => stationsWithService.some(code => code.startsWith(line)));
+    transferLine.replaceChildren(...lines.map(line => new Option(MRT_LINE_NAMES[line], line)));
+    if (lines.includes("BL")) transferLine.value = "BL";
+    function updateTerminals() {
+      terminal.replaceChildren(...options(destinations?.[boarding.value] ?? []));
+      queryTransfer.disabled = !terminal.options.length;
+      transferResult.textContent = "";
+    }
+    function updateBoarding() {
+      boarding.replaceChildren(...options(stationsWithService.filter(code => code.startsWith(transferLine.value))));
+      updateTerminals();
+    }
+    transferLine.disabled = boarding.disabled = terminal.disabled = !lines.length;
+    transferLine.addEventListener("change", updateBoarding);
+    boarding.addEventListener("change", updateTerminals);
+    terminal.addEventListener("change", () => { transferResult.textContent = ""; });
+    updateBoarding();
+  }).catch(() => { transferResult.textContent = "暫時無法載入捷運站點"; });
+
+  transferForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const params = new URLSearchParams({ station: boarding.value, terminal: terminal.value,
+      platform_seconds: String(Math.round(transferForm.elements.platform_minutes.valueAsNumber * 60)) });
+    transferForm.setAttribute("aria-busy", "true");
+    transferResult.textContent = "計算候車時間…";
+    try {
+      const transfer = await getJson(`/api/mrt-transfer?${params}`);
+      transferResult.textContent = transfer.status === "unavailable" ? "這個方向目前沒有可用的到站預估" :
+        `${transfer.status === "can_board" ? `抵達月台後預計等候 ${transfer.wait_seconds} 秒` :
+          `抵達月台將晚於這批回報的列車 ${-transfer.platform_margin_seconds} 秒`}｜${transfer.source === "timetable" ?
+          "班表推估" : "歐噴／臺北捷運"} ${formatTime(transfer.expected_at)}`;
+    } catch (error) {
+      transferResult.textContent = error.message;
+    } finally {
+      transferForm.removeAttribute("aria-busy");
+    }
+  });
+
+  async function refreshMrtSchedule() {
+    const result = await getJson("/api/mrt-schedule").catch(() => ({ status: "unavailable", trains: [] }));
+    const received = performance.now();
+    trainSnapshot = keepMissingTrains(trainSnapshot, result, (received - scheduleReceived) / 1000);
+    scheduleReceived = received;
+    updatePointPopup();
+    setTimeout(refreshMrtSchedule, 5_000);
+  }
+
+  function animateTrains(frame) {
+    const enabled = ui["mrt-schedule-toggle"].checked;
+    if (frame - lastTrainFrame >= 65 && ((enabled && trainSnapshot.trains.length) || trainsRendered)) {
+      lastTrainFrame = frame;
+      const elapsed = trainSnapshot.elapsed + (performance.now() - scheduleReceived) / 1000;
+      const data = enabled ? trainPositions(trainSnapshot, elapsed) : EMPTY;
+      state.map.getSource(TRAIN_LAYER).setData(data);
+      trainsRendered = Boolean(data.features.length);
+    }
+    requestAnimationFrame(animateTrains);
+  }
 
   function updatePointPopup() {
     if (!pointPopup?.isOpen()) return;
     const content = document.createElement("div");
     content.className = "point-popup";
     for (const { layer, id } of selectedPoints) {
-      if (!pointControls[layer].checked) continue;
-      const feature = state.snapshot?.[layer]?.features.find(item => (item.id ?? item.properties.id) === id);
+      if (!layerControls[layer].checked) continue;
+      const source = state.mrtLayers[layer] ?? state.snapshot?.[layer];
+      const feature = source?.features.find(item => (item.id ?? item.properties.id) === id);
       if (!feature) continue;
       const props = feature.properties;
       const section = document.createElement("section");
@@ -278,6 +587,25 @@ function startDashboard() {
         putDetails(section, vehicleDetails(props, formatTime));
       } else if (layer === "bus_stops") {
         putDetails(section, arrivalDetails(props.arrivals));
+      } else if (layer === "mrt_stations") {
+        putDetails(section, [["路線", props.lines || "未知"], ["站碼", props.codes || "未提供"]]);
+        if (state.replayStamp === null) {
+          const now = Date.parse(trainSnapshot.server_time) + performance.now() - scheduleReceived;
+          for (const code of props.codes?.split("、") ?? []) {
+            const line = MRT_LINE_NAMES[code.match(/^[A-Z]+/)?.[0]];
+            for (const arrival of trainSnapshot.arrivals?.[code] ?? []) {
+              const remaining = Math.ceil((Date.parse(arrival.expected_at) - now) / 1000);
+              if (remaining < 0) continue;
+              const countdown = arrival.status === "entering" ? "列車進站" :
+                `${Math.floor(remaining / 60)} 分 ${remaining % 60} 秒`;
+              putDetails(section, [[`${line}往${arrival.terminal}${arrival.train_number ? `｜車次 ${arrival.train_number}` : ""}`,
+                `${countdown}｜歐噴／臺北捷運 ${formatTime(arrival.updated_at)}`]]);
+            }
+          }
+        }
+      } else if (layer === "mrt_exits") {
+        putDetails(section, [["車站", props.station], ["出口", props.exit_id],
+          ["無障礙資訊", formatFlag(props.accessible)], ["電梯", formatFlag(props.has_elevator)]]);
       } else {
         putDetails(section, [
           ["可借", props.available_rent], ["可還", props.available_return],
@@ -294,9 +622,69 @@ function startDashboard() {
     }
   }
 
+  function setRouteNotice(message) {
+    const status = ui["map-status"];
+    if (message || status.textContent === routeNotice) status.textContent = message;
+    routeNotice = message;
+  }
+
+  function clearSelectedBusRoute() {
+    routeSelectionRevision += 1;
+    state.map?.getSource("selected-bus-route")?.setData(EMPTY);
+    setRouteNotice("");
+  }
+
+  async function showSelectedBusRoute(vehicle) {
+    const revision = routeSelectionRevision;
+    setRouteNotice("載入公車路線中…");
+    try {
+      const routeData = await loadBusRoutes();
+      if (revision !== routeSelectionRevision) return;
+      const selected = selectVehicleRoute(vehicle, routeData);
+      state.map.getSource("selected-bus-route").setData({
+        type: "FeatureCollection", features: selected.features,
+      });
+      if (!selected.fallback) setRouteNotice("");
+      else if (selected.features.length) setRouteNotice("找不到相符方向或支線，已改顯示同路線軌跡。");
+      else setRouteNotice("公車調度中或離線，找不到可對應的路線軌跡。");
+    } catch (error) {
+      if (revision === routeSelectionRevision) setRouteNotice(error.message || "公車路線資料暫不可用");
+    }
+  }
+
   function updateFitControl() {
-    ui["fit-data"].disabled = !window.turf ||
-      !visibleFeatures(state.snapshot, state.scenario, pointVisibility()).length;
+    ui["fit-data"].disabled = !window.turf || !shownFeatures().length;
+  }
+
+  function onLayerChange() {
+    if (!layerControls.bus_vehicles.checked) clearSelectedBusRoute();
+    updateMetroStationStyle(state.map, layerControls);
+    updateFitControl();
+    updatePointPopup();
+  }
+
+  async function loadMrtLayers(map) {
+    try {
+      state.mrtLayers = await metroMap;
+      for (const color of new Set(state.mrtLayers.mrt_routes.features.map(route => route.properties.color))) {
+        addVehicleImages(map, `metro-${color}`, color, "#fff");
+      }
+      addStationSplitImages(map, state.mrtLayers.mrt_stations);
+      for (const id of MRT_LAYERS) map.getSource(id).setData(state.mrtLayers[id]);
+      bindPointLayers(map, layerControls, onLayerChange, MRT_LAYERS);
+      updateMetroStationStyle(map, layerControls);
+      bindMetroView(ui["metro-view"], layerControls, metroOnly => {
+        state.metroOnly = metroOnly;
+        for (const id of ["corridors", "advice-route"]) {
+          map.setLayoutProperty(id, "visibility", metroOnly ? "none" : "visible");
+        }
+        updateFitControl();
+        if (metroOnly) fitShownFeatures();
+      }, params.get("view") === "metro");
+      updateFitControl();
+    } catch {
+      ui["mrt-status"].textContent = "捷運圖層暫時無法載入";
+    }
   }
 
   function paintMap() {
@@ -309,7 +697,6 @@ function startDashboard() {
     map.getSource("bus_vehicles").setData(pointSourceData(bus_vehicles, { vehicle: true }));
     map.getSource("bus_stops").setData(pointSourceData(bus_stops));
     map.getSource("advice-route").setData(state.adviceRoute);
-    ui["map-status"].textContent = routeNotice;
     map.setFilter("corridors", scenarioFilter(state.scenario));
     updateFitControl();
     updatePointPopup();
@@ -362,6 +749,7 @@ function startDashboard() {
   }
 
   function setReplay(stamp) {
+    clearSelectedBusRoute();
     pointPopup?.remove();
     state.replayStamp = stamp;
     if (!stamp) ui["replay-slider"].value = "0";
@@ -408,6 +796,17 @@ function startDashboard() {
         details.push(["深夜替代", alternative.action]);
       }
     }
+    if (advice.mrt_transfer) {
+      const transfer = advice.mrt_transfer;
+      if (transfer.status === "unavailable") {
+        details.push(["即時轉乘", "目前未取得這個方向的可用到站時間"]);
+      } else {
+        const wait = transfer.status === "can_board" ? `預計到月台後等候 ${transfer.wait_seconds} 秒` :
+          `預計抵達月台時，這批回報的列車已到站 ${-transfer.platform_margin_seconds} 秒`;
+        const source = transfer.source === "timetable" ? "班表推估" : "歐噴／臺北捷運";
+        details.push(["轉乘候車", `${wait}｜${source} ${formatTime(transfer.expected_at)}`]);
+      }
+    }
     putDetails(output, details);
     paintMap();
   }
@@ -444,13 +843,15 @@ function startDashboard() {
       if (revision === state.adviceRevision) ui["request-advice"].disabled = false;
     }
   });
-  ui["fit-data"].addEventListener("click", () => {
-    const features = visibleFeatures(state.snapshot, state.scenario, pointVisibility());
+  function fitShownFeatures() {
+    const features = shownFeatures();
     if (features.length && window.turf && state.mapReady) {
+      const padding = state.metroOnly ? metroFitPadding(ui.map.clientWidth, ui["map-legend"].offsetWidth) : 45;
       state.map.fitBounds(window.turf.bbox({ type: "FeatureCollection", features }),
-                          { padding: 45, maxZoom: 15, duration: 450 });
+                          { padding, maxZoom: 15, duration: 450 });
     }
-  });
+  }
+  ui["fit-data"].addEventListener("click", fitShownFeatures);
 
   async function setupMap() {
     try {
@@ -471,51 +872,43 @@ function startDashboard() {
       map.addControl(new window.maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
       map.on("error", () => { ui["map-status"].textContent = "部分底圖資源無法載入"; });
       map.once("style.load", () => {
-        addBusImages(map);
+        addVehicleImages(map, "bus", "#ffd169", "#13191d");
         addMapLayers(map);
-        bindPointLayers(map, pointControls, () => {
-          updateFitControl();
-          updatePointPopup();
-        });
+        bindPointLayers(map, { [TRAIN_LAYER]: ui["mrt-schedule-toggle"] }, () => {
+          const visible = ui["mrt-schedule-toggle"].checked;
+          map.setLayoutProperty(`${TRAIN_LAYER}_labels`, "visibility", visible ? "visible" : "none");
+        }, [TRAIN_LAYER]);
+        requestAnimationFrame(animateTrains);
+        bindPointLayers(map, layerControls, onLayerChange);
         if (style !== neutral) bindBasemapControls(map, ui.basemap, ui["basemap-theme"]);
         state.mapReady = true;
         ui["map-status"].textContent = "";
         paintMap();
+        loadMrtLayers(map);
         map.on("click", event => {
-          const hits = map.queryRenderedFeatures(event.point, { layers: [...POINT_LAYERS, "corridors"] });
-          const points = hits.filter(feature => POINT_LAYERS.includes(feature.layer.id));
+          clearSelectedBusRoute();
+          const train = map.queryRenderedFeatures(event.point, {
+            layers: [TRAIN_LAYER, `${TRAIN_LAYER}_labels`],
+          })[0];
+          if (train) {
+            pointPopup?.remove();
+            const { label, line, terminal, updated_at, train_number } = train.properties;
+            new window.maplibregl.Popup().setLngLat(event.lngLat)
+              .setText(`${label}（${line}，往${terminal}）${train_number ? `｜車次 ${train_number}` : ""}${updated_at ? `｜更新 ${formatTime(updated_at)}` : ""}`).addTo(map);
+            return;
+          }
+          const hits = mapHits(map, event.point);
+          const points = hits.filter(feature => CLICK_POINT_LAYERS.includes(feature.layer.source));
           if (points.length) {
             const seen = new Map();
             for (const feature of points) {
-              const layer = feature.layer.id;
+              const layer = feature.layer.source;
               const id = feature.properties.id ?? feature.id;
               if (id != null) seen.set(JSON.stringify([layer, id]), { layer, id });
             }
             selectedPoints = [...seen.values()];
-            const vehicle = points.find(feature => feature.layer.id === "bus_vehicles");
-            const routeRevision = ++routeSelectionRevision;
-            if (vehicle) {
-              routeNotice = "載入公車路線中…";
-              ui["map-status"].textContent = routeNotice;
-              map.getSource("selected-bus-route").setData(EMPTY);
-              loadBusRoutes().then(routeData => {
-                if (routeRevision !== routeSelectionRevision) return;
-                const selected = selectVehicleRoute(vehicle.properties, routeData);
-                map.getSource("selected-bus-route").setData({ type: "FeatureCollection", features: selected.features });
-                routeNotice = selected.fallback
-                  ? selected.features.length ? "找不到相符方向或支線，已改顯示同路線軌跡。" : "公車調度中或離線，找不到可對應的路線軌跡。"
-                  : "";
-                ui["map-status"].textContent = routeNotice;
-              }).catch(error => {
-                if (routeRevision !== routeSelectionRevision) return;
-                routeNotice = error.message || "公車路線資料暫不可用";
-                ui["map-status"].textContent = routeNotice;
-              });
-            } else {
-              map.getSource("selected-bus-route").setData(EMPTY);
-              routeNotice = "";
-              ui["map-status"].textContent = "";
-            }
+            const vehicle = points.find(feature => feature.layer.source === "bus_vehicles");
+            if (vehicle) showSelectedBusRoute(vehicle.properties);
             pointPopup?.remove();
             pointPopup = new window.maplibregl.Popup({ closeOnClick: false })
               .setLngLat(event.lngLat).addTo(map);
@@ -523,18 +916,16 @@ function startDashboard() {
             return;
           }
           pointPopup?.remove();
-          routeSelectionRevision++;
-          map.getSource("selected-bus-route").setData(EMPTY);
-          routeNotice = "";
-          ui["map-status"].textContent = "";
-          const corridor = hits.find(feature => feature.layer.id === "corridors")?.properties;
-          if (!corridor) return;
+          const line = hits.find(feature => ["corridors", "mrt_routes"].includes(feature.layer.id));
+          if (!line) return;
+          const props = line.properties;
           const node = document.createElement("div");
           const name = document.createElement("strong");
-          name.textContent = corridor.name;
+          name.textContent = props.name;
           node.append(name);
-          putDetails(node, [["車速", corridor.avg_speed == null ? "未知" : `${corridor.avg_speed} km/h`],
-                           ["交通狀態", corridor.congested ? "塞車卡關" : "目前未偵測到卡關"]]);
+          if (line.layer.id === "corridors") {
+            putDetails(node, [["交通狀態", props.congested ? "塞車卡關" : props.avg_speed == null ? "未知" : "目前未偵測到卡關"]]);
+          }
           new window.maplibregl.Popup().setLngLat(event.lngLat).setDOMContent(node).addTo(map);
         });
       });
@@ -543,9 +934,10 @@ function startDashboard() {
     }
   }
 
-  if (new URLSearchParams(location.search).get("offline") === "1") document.body.dataset.offline = "true";
+  if (params.get("offline") === "1") document.body.dataset.offline = "true";
   setScenario("morning");
   refreshView();
+  refreshMrtSchedule();
   setupMap();
   getJson("/api/replay-catalog").then(({ timestamps }) => {
     state.stamps = timestamps;
@@ -558,6 +950,7 @@ function startDashboard() {
 
 if (typeof module !== "undefined") {
   module.exports = { bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures,
-    bindPointLayers, vehicleDetails, arrivalDetails, pointSourceData, addMapLayers, selectVehicleRoute };
+    bindPointLayers, bindMetroView, metroFitPadding, vehicleDetails, arrivalDetails, pointSourceData,
+    addMapLayers, mapHits, updateMetroStationStyle, scheduleView, trainPositions, keepMissingTrains, bindCrowdingEmbed, selectVehicleRoute };
 }
 if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", startDashboard);

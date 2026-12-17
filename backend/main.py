@@ -13,8 +13,14 @@ from fastapi.staticfiles import StaticFiles
 
 from mrt_module import MrtNetwork, check_last_train_risk
 
+from .mrt_schedule import load_json_mrt_schedule, one_source, read_service_timing
 from .fetcher import DashboardCollector, FeedSample, TAIPEI, decode_payload, parse_timestamp
-from .routing_engine import POLL_INTERVAL_SECONDS, TrafficHistory, advise, collection
+from .mrt_map import LINES, build_mrt_map
+from .mrt_openfun import (
+    ArrivalCache, OpenFunClient, OpenFunHTTPError, POLL_SECONDS as ARRIVAL_POLL_SECONDS,
+    circular_station_codes, transfer_arrival,
+)
+from .routing_engine import ARRIVAL_GPS_MAX_AGE, POLL_INTERVAL_SECONDS, TrafficHistory, advise, collection
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(__file__).resolve().parent / "data"
@@ -22,6 +28,14 @@ FRONTEND = ROOT / "frontend"
 FEEDS = ("buses", "etas", "taipei", "new_taipei", "bus_vehicles", "bus_stops")
 FRESHNESS = timedelta(seconds=POLL_INTERVAL_SECONDS * 3)
 LOGGER = logging.getLogger(__name__)
+
+
+class DashboardFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        if path in {".", "index.html", "app.js", "style.css"}:
+            response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 def local_json(path):
@@ -87,6 +101,9 @@ class LiveCache:
                 {**arrival, "eta_seconds": None, "status": None}
                 for arrival in stop["properties"]["arrivals"]
             ]}} for stop in stops]
+        elif (stops_stamp is not None and now - stops_stamp <= ARRIVAL_GPS_MAX_AGE
+              and not status["buses"]["stale"] and not status["bus_stops"]["stale"]):
+            stops = self.history.adjust_stop_arrivals(stops, now)
         return {"timestamp": self.updated_at.isoformat() if self.updated_at is not None else None,
                 "source_status": status, "corridors": self.history.geojson(now),
                 "youbike": collection(bikes), "buses": recent, "bus_stops": collection(stops),
@@ -95,7 +112,7 @@ class LiveCache:
 
 
 def create_app(*, collector=None, clock=None, corridors=None, patterns=None, candidates=None,
-               replay_snapshots=None, offline=False):
+               replay_snapshots=None, offline=False, arrival_collector=None):
     corridors = local_json("corridors.geojson")["features"] if corridors is None else corridors
     patterns = local_json("service_patterns.json")["patterns"] if patterns is None else patterns
     candidates = local_json("bailout_candidates.json")["candidates"] if candidates is None else candidates
@@ -104,9 +121,49 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
     archive = {replay_time(row["timestamp"]): row for row in replay_snapshots}
     cache = LiveCache(corridors)
     clock = clock if clock is not None else lambda: datetime.now(TAIPEI)
+    use_live_arrivals = not offline and collector is None
     if collector is None:
         collector = DashboardCollector(local_json("route_ids.json")["route_names"])
     mrt = MrtNetwork.from_directory(ROOT / "data")
+    mrt_schedule = None
+    try:
+        mrt_schedule = load_json_mrt_schedule(ROOT / "捷運資料")
+    except (OSError, ValueError, KeyError):
+        LOGGER.warning("無法使用捷運班表估算位置", exc_info=True)
+    mrt_map = None
+    station_positions = {}
+    metro_stations = {}
+    try:
+        mrt_map = build_mrt_map(mrt, ROOT / "捷運資料" / "臺北捷運營運路線車站資料服務_NEW_fixed.csv")
+        station_positions = {feature["properties"]["name"]: feature["geometry"]["coordinates"]
+                             for feature in mrt_map["mrt_stations"]["features"]}
+        metro_stations = {
+            code: {"name": feature["properties"]["name"], "position": feature["geometry"]["coordinates"]}
+            for feature in mrt_map["mrt_stations"]["features"]
+            for code in feature["properties"]["codes"].split("、") if code
+        }
+    except (OSError, ValueError, KeyError):
+        LOGGER.exception("無法載入捷運地圖資料")
+
+    token = os.environ.get("OPENFUN_API_TOKEN", "").strip()
+    if arrival_collector is None and token and use_live_arrivals:
+        arrival_collector = OpenFunClient(token)
+    service_timing = {}
+    try:
+        source = one_source((ROOT / "捷運資料").glob("*相鄰兩站間之行駛時間*.csv"))
+        service_timing = read_service_timing(source)
+    except (OSError, ValueError, KeyError):
+        LOGGER.warning("缺少歐噴到站所需的捷運站序與站間秒數")
+    if mrt_map is not None:
+        circular_codes = circular_station_codes(service_timing)
+        for feature in mrt_map["mrt_stations"]["features"]:
+            props = feature["properties"]
+            code = circular_codes.get(props["name"])
+            if code:
+                props["codes"] = "、".join(filter(None, (props["codes"], code)))
+                metro_stations[code] = {"name": props["name"], "position": feature["geometry"]["coordinates"]}
+    arrival_cache = ArrivalCache(arrival_collector, metro_stations, service_timing)
+    transfer_options = arrival_cache.options()
 
     async def refresh_once():
         try:
@@ -126,24 +183,59 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
             await refresh_once()
             next_poll += POLL_INTERVAL_SECONDS
 
+    async def refresh_arrivals_once():
+        if arrival_cache.collector is None:
+            return False
+        try:
+            async with asyncio.timeout(30):
+                await arrival_cache.refresh(clock)
+        except OpenFunHTTPError as error:
+            arrival_cache.failure_reason = error.reason
+        except TimeoutError:
+            arrival_cache.failure_reason = "timeout"
+        except (OSError, RuntimeError):
+            arrival_cache.failure_reason = "network"
+        except (ValueError, TypeError, AttributeError):
+            arrival_cache.failure_reason = "response_format"
+        else:
+            return True
+        LOGGER.warning("歐噴即時到站更新失敗（%s）", arrival_cache.failure_reason)
+        return False
+
+    async def metro_scheduler(refresh, interval):
+        delay = interval
+        loop = asyncio.get_running_loop()
+        while True:
+            started = loop.time()
+            if await refresh():
+                delay = interval
+            else:
+                delay = min(delay * 2, interval * 4)
+            await asyncio.sleep(max(0, started + delay - loop.time()))
+
     @asynccontextmanager
     async def lifespan(app):
-        task = None
-        if not offline:
-            started = asyncio.get_running_loop().time()
-            await refresh_once()
-            task = asyncio.create_task(scheduler(started + POLL_INTERVAL_SECONDS))
+        tasks = []
         try:
+            if not offline:
+                if arrival_cache.collector is not None:
+                    tasks.append(asyncio.create_task(metro_scheduler(refresh_arrivals_once, ARRIVAL_POLL_SECONDS)))
+                started = asyncio.get_running_loop().time()
+                await refresh_once()
+                tasks.append(asyncio.create_task(scheduler(started + POLL_INTERVAL_SECONDS)))
             yield
         finally:
-            if task is not None:
+            for task in tasks:
                 task.cancel()
+            for task in tasks:
                 with suppress(asyncio.CancelledError):
                     await task
 
-    app = FastAPI(title="雙北轉乘卡關看板", lifespan=lifespan)
+    app = FastAPI(title="雙北轉乘服務網站", lifespan=lifespan)
     app.state.refresh_once = refresh_once
     app.state.interval_seconds = POLL_INTERVAL_SECONDS
+    app.state.refresh_arrivals_once = refresh_arrivals_once
+    app.state.arrival_poll_seconds = ARRIVAL_POLL_SECONDS
 
     def lookup_replay(timestamp):
         try:
@@ -157,6 +249,61 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
     @app.get("/api/live")
     async def live():
         return cache.snapshot(clock())
+
+    @app.get("/api/mrt-map")
+    async def metro_map():
+        if mrt_map is None:
+            raise HTTPException(status_code=503, detail="捷運圖層暫時無法載入")
+        return mrt_map
+
+    @app.get("/api/mrt-schedule")
+    async def metro_schedule():
+        now = clock()
+        result = (mrt_schedule.snapshot(now, station_positions) if mrt_schedule is not None
+                  else {"status": "unavailable", "trains": []})
+        local = now.astimezone(TAIPEI)
+        elapsed = result.setdefault("elapsed", (local - local.replace(
+            hour=0, minute=0, second=0, microsecond=0)).total_seconds())
+        live_trains, arrivals = arrival_cache.views(now, elapsed)
+        scopes = {train["scope"] for train in live_trains}
+        active_lines = {train["line_id"] for train in live_trains}
+        if live_trains:
+            result["trains"] = [train for train in result["trains"]
+                                if train.get("scope", train["line_id"]) not in scopes] + live_trains
+            result["status"] = "ok"
+        result["arrival"] = {line: {**arrival_cache.metadata(now, line), "map_active": line in active_lines}
+                             for line in LINES}
+        result["arrivals"] = arrivals
+        result["server_time"] = now.isoformat()
+        return result
+
+    def metro_wait(line, station, terminal, platform, now):
+        result = transfer_arrival(arrival_cache.records(now, line), platform, station, terminal, now)
+        if result["status"] != "unavailable":
+            return {**result, "source": "openfun"}
+        expected = mrt_schedule.next_arrival(line, station, terminal, platform) if mrt_schedule else None
+        if expected is None:
+            return result
+        wait = int((expected - platform).total_seconds())
+        return {"status": "can_board", "source": "timetable", "expected_at": expected.isoformat(),
+                "wait_seconds": wait, "platform_margin_seconds": wait}
+
+    @app.get("/api/mrt-transfer-options")
+    async def metro_transfer_options():
+        return transfer_options
+
+    @app.get("/api/mrt-transfer")
+    async def metro_transfer(station: str = Query(pattern=r"^[A-Z]{1,2}[0-9]{2}A?$"),
+                             terminal: str = Query(pattern=r"^[A-Z]{1,2}[0-9]{2}A?$"),
+                             platform_seconds: int = Query(ge=0, le=3600)):
+        start, end = metro_stations.get(station), metro_stations.get(terminal)
+        if start is None or end is None or not arrival_cache.allowed_terminal(station, terminal):
+            raise HTTPException(status_code=422, detail="請選擇可由此站直達的捷運終點")
+        now = clock()
+        platform = now + timedelta(seconds=platform_seconds)
+        line = station[:2] if station[:2] in LINES else station[0]
+        result = metro_wait(line, start["name"], end["name"], platform, now)
+        return {**result, "platform_at": platform.isoformat()}
 
     @app.get("/api/replay-catalog")
     async def replay_catalog():
@@ -189,6 +336,10 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
                 origin=decision["alight_stop"]["location"], station=mrt_station,
                 line=mrt_line, terminal=mrt_terminal,
             )
+            platform = decision["mrt_risk"]["platform_arrival"]
+            if timestamp is None and mrt_line.upper() in LINES and platform is not None:
+                decision["mrt_transfer"] = metro_wait(
+                    mrt_line.upper(), mrt_station, mrt_terminal, replay_time(platform), now)
         return decision
 
     @app.get("/basemap.style.json", include_in_schema=False)
@@ -203,7 +354,7 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
     async def bus_routes():
         return FileResponse(ROOT / "bus_routes.geojson", media_type="application/geo+json")
 
-    app.mount("/", StaticFiles(directory=FRONTEND, html=True), name="dashboard")
+    app.mount("/", DashboardFiles(directory=FRONTEND, html=True), name="dashboard")
     return app
 
 

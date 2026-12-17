@@ -13,17 +13,24 @@ DAILY_SERVICE = "{,1,1,1,1,1,1,1,1}"
 STATION_ENTRY = re.compile(r"\d+,([A-Z]+\d+[A-Z]?),([^']+)")
 
 
-def station_names(source):
-    stations = {}
+def station_sequences(source):
     for row in source_rows(source):
         line = row["LineID"].strip("'")
         sequence = row["Stations"].removeprefix("'{").removesuffix("}'")
+        stations = []
         for entry in sequence.split("','"):
             match = STATION_ENTRY.fullmatch(entry.strip("'"))
             if match is None:
                 raise ValueError(f"無法讀取 {line} 路線的車站項目：{entry}")
             code, raw_name = match.groups()
-            name = station_key(raw_name)
+            stations.append((code, station_key(raw_name)))
+        yield line, stations
+
+
+def station_names(source):
+    stations = {}
+    for line, sequence in station_sequences(source):
+        for code, name in sequence:
             if stations.setdefault((line, code), name) != name:
                 raise ValueError(f"{line} 路線的車站 {code} 有不同名稱")
     return stations

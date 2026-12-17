@@ -1,5 +1,9 @@
 from datetime import timedelta
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from backend.fetcher import BUS_HOST, BUS_NETWORKS, DashboardCollector, map_vehicles
 from test_dashboard import BASE, bus_row, get_json
@@ -21,6 +25,24 @@ class BusRouteLabelTests(unittest.TestCase):
 
 
 class DashboardLayersTests(unittest.IsolatedAsyncioTestCase):
+    async def test_bus_routes_geojson_is_served_alongside_metro_map(self):
+        from backend.main import create_app
+
+        app = create_app(offline=True)
+        fixture = {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "geometry": {"type": "LineString", "coordinates": [[121.50, 25.04], [121.51, 25.05]]},
+             "properties": {"RouteName": "234", "Direction": 0, "City": "台北市"}},
+        ]}
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "bus_routes.geojson").write_text(json.dumps(fixture), encoding="utf-8")
+            with patch("backend.main.ROOT", root):
+                status, routes = await get_json(app, "/bus_routes.geojson", "")
+        self.assertEqual((status, routes), (200, fixture))
+        status, layers = await get_json(app, "/api/mrt-map", "")
+        self.assertEqual(status, 200)
+        self.assertTrue(layers["mrt_stations"]["features"])
+
     async def test_first_snapshot_is_ready_when_server_starts(self):
         from backend.fetcher import FeedSample
         from backend.main import create_app
@@ -70,6 +92,9 @@ class DashboardLayersTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(vehicles), 4)
         self.assertEqual({item["properties"]["route_name"] for item in vehicles}, {"307區", "藍1"})
         self.assertEqual({item["properties"]["RouteName"] for item in vehicles}, {"307", "藍1"})
+        self.assertEqual({item["properties"]["city"] for item in vehicles}, {"台北市", "新北市"})
+        self.assertEqual({(item["properties"]["route_id"], item["properties"]["RouteName"]) for item in vehicles},
+                         {("R1A", "307"), ("X", "藍1")})
         self.assertEqual(vehicles[0]["properties"]["located_at"], BASE.isoformat())
         self.assertEqual({(item["id"].split(":")[0], item["properties"]["route_name"]):
                           item["properties"].get("heading") for item in vehicles},

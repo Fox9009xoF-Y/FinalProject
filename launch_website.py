@@ -1,7 +1,10 @@
 """Start the local dashboard and open it once HTTP is ready."""
 
+import os
 import sys
+import warnings
 import webbrowser
+from getpass import GetPassWarning, getpass
 
 try:
     import fastapi
@@ -13,13 +16,31 @@ except ImportError as error:
     ) from error
 
 
+def prepare_openfun_token(read_token=getpass):
+    if (os.environ.get("OPENFUN_API_TOKEN", "").strip() or os.environ.get("DASHBOARD_OFFLINE") == "1"
+            or not sys.stdin.isatty()):
+        return
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", GetPassWarning)
+            token = read_token("歐噴 API token（輸入時不顯示，直接按 Enter 可略過）：").strip()
+    except (EOFError, GetPassWarning):
+        return
+    if token:
+        os.environ["OPENFUN_API_TOKEN"] = token
+
+
 class WebsiteServer(uvicorn.Server):
+    def __init__(self, config, *, page="/"):
+        super().__init__(config)
+        self.page = page
+
     async def startup(self, sockets=None):
         await super().startup(sockets=sockets)
         if not self.started:
             return
 
-        url = f"http://{self.config.host}:{self.config.port}/"
+        url = f"http://{self.config.host}:{self.config.port}{self.page}"
         print(f"Dashboard: {url}  (Ctrl+C to stop)", flush=True)
         try:
             webbrowser.open(url)
@@ -28,6 +49,8 @@ class WebsiteServer(uvicorn.Server):
 
 
 if __name__ == "__main__":
-    server = WebsiteServer(uvicorn.Config("backend.main:app", host="127.0.0.1", port=8000))
+    if "--ask-openfun-token" in sys.argv[1:]:
+        prepare_openfun_token()
+    server = WebsiteServer(uvicorn.Config("backend.main:app", host="127.0.0.1", port=8000), page="/?view=all")
     server.run()
     sys.exit(0 if server.started else 1)

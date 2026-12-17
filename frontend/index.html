@@ -3,17 +3,46 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>雙北轉乘卡關看板</title>
-  <link rel="stylesheet" href="./style.css">
-  <script defer src="./app.js"></script>
+  <title>雙北轉乘服務網站</title>
+  <link rel="stylesheet" href="./style.css?v=metro-timetable">
+  <script defer src="./app.js?v=metro-timetable"></script>
 </head>
 <body>
   <header class="top">
-    <h1>雙北轉乘卡關看板</h1>
+    <h1>雙北轉乘服務網站</h1>
     <p id="snapshot-status" class="muted" role="status">讀取即時快取…</p>
   </header>
   <main class="dashboard">
     <aside class="sidebar" aria-label="情境與轉乘查詢">
+      <section aria-label="捷運即時轉乘">
+        <details>
+          <summary>捷運即時轉乘</summary>
+          <form id="mrt-transfer-form">
+            <label>捷運路線 <select name="line" required disabled></select></label>
+            <label>上車站 <select name="station" required disabled></select></label>
+            <label>終點方向 <select name="terminal" required disabled></select></label>
+            <label>預計幾分鐘後到月台 <input name="platform_minutes" type="number" min="0" max="60" step="0.5" value="3" required></label>
+            <button class="primary" type="submit" disabled>查詢捷運轉乘</button>
+          </form>
+          <p id="mrt-transfer-result" aria-live="polite"></p>
+        </details>
+      </section>
+      <section aria-labelledby="mrt-crowding-title">
+        <h2 id="mrt-crowding-title">捷運車廂擁擠程度</h2>
+        <label for="mrt-crowding-line">路線</label>
+        <select id="mrt-crowding-line">
+          <option value="https://citydashboard.taipei/embed/79/taipei">板南線</option>
+          <option value="https://citydashboard.taipei/embed/116/taipei">淡水信義線</option>
+          <option value="https://citydashboard.taipei/embed/117/taipei">中和新蘆線</option>
+          <option value="https://citydashboard.taipei/embed/68/taipei">松山新店線</option>
+          <option value="https://citydashboard.taipei/embed/217/taipei">文湖線</option>
+        </select>
+        <iframe id="mrt-crowding-frame" title="板南線擁擠程度"
+          src="https://citydashboard.taipei/embed/79/taipei" width="450" height="400"
+          allow="fullscreen" loading="lazy"></iframe>
+        <p class="muted"><a id="mrt-crowding-link" href="https://citydashboard.taipei/embed/79/taipei"
+          target="_blank" rel="noopener">另開臺北城市儀表板元件</a></p>
+      </section>
       <section>
         <h2>交通情境</h2>
         <div id="scenario-buttons" class="scenario-buttons">
@@ -59,16 +88,22 @@
         </select>
         <button id="basemap-theme" type="button" hidden disabled>切換深色</button>
       </div>
-      <div class="map-legend">
+      <div id="map-legend" class="map-legend">
+        <fieldset class="point-layers">
+          <legend>捷運圖層</legend>
+          <button id="metro-view" type="button" disabled>只看捷運</button>
+          <label><input id="layer-mrt_routes" type="checkbox" checked disabled><i class="dot mrt-route" aria-hidden="true"></i>捷運路線</label>
+          <label><input id="layer-mrt_stations" type="checkbox" checked disabled><i class="dot mrt-station" aria-hidden="true"></i>捷運車站</label>
+          <label><input id="layer-mrt_exits" type="checkbox" checked disabled><i class="dot mrt-exit" aria-hidden="true"></i>捷運出口</label>
+          <label><input id="mrt-schedule-toggle" type="checkbox" checked disabled>捷運列車</label>
+          <small id="mrt-status" role="status"></small>
+        </fieldset>
         <fieldset class="point-layers">
           <legend>點位圖層</legend>
           <label><input id="layer-bus_vehicles" type="checkbox" checked disabled><i class="dot bus" aria-hidden="true"></i>即時公車</label>
           <label><input id="layer-bus_stops" type="checkbox" checked disabled><i class="dot stop" aria-hidden="true"></i>公車站牌</label>
           <label><input id="layer-youbike" type="checkbox" checked disabled><i class="dot" aria-hidden="true"></i>YouBike</label>
         </fieldset>
-        <div class="legend-title">公車走廊時速</div>
-        <div class="gradient" aria-hidden="true"></div>
-        <div class="speed-labels"><span>≤5 km/h</span><span>15</span><span>≥30</span></div>
         <div class="legend-title bike-legend-title">YouBike 可借台數</div>
         <div class="bike-legend">
           <span><i class="dot empty" aria-hidden="true"></i>0 台</span>

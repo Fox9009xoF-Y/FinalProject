@@ -17,7 +17,7 @@ TAIPEI_BIKES = "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike
 NEW_TAIPEI_BIKES = "https://data.ntpc.gov.tw/api/datasets/010e5b15-3823-4b20-b401-b1cf000550c5/json"
 YOUBIKE_OPERATOR_STATIONS = "https://apis.youbike.com.tw/json/station-yb2.json"
 NEW_TAIPEI_OPERATOR_AREA = "05"
-TARGET_ROUTES = frozenset({"307", "262", "299", "235", "羅斯福路幹線"})
+TARGET_ROUTES = frozenset({"234", "307", "262", "299", "235", "羅斯福路幹線"})
 MAX_FEED_BYTES = 32 * 1024 * 1024
 
 
@@ -114,9 +114,12 @@ def normalize_buses(payload, route_names, extra_route_ids=()):
             if route_name not in TARGET_ROUTES and route_id not in extra_route_ids:
                 continue
             lon, lat = location(row["Longitude"], row["Latitude"])
-            speed = float(row["Speed"])
-            if not math.isfinite(speed) or speed < 0:
-                continue
+            try:
+                speed = float(row.get("Speed"))
+            except (TypeError, ValueError):
+                speed = None
+            if speed is not None and (not math.isfinite(speed) or speed < 0):
+                speed = None
             buses.append({
                 "BusID": str(field(row, "BusID")), "RouteID": route_id, "GoBack": str(row["GoBack"]),
                 "Longitude": lon, "Latitude": lat, "Speed": speed,
@@ -173,7 +176,7 @@ def map_vehicles(rows, names, city, route_names=None):
                 direction=str(row.get("GoBack", row.get("Direction", ""))),
                 city={"taipei": "台北市", "new_taipei": "新北市"}.get(city, city),
                 RouteName=route_geometry_name, SubRoute=row.get("SubRoute"),
-                SubRouteUID=row.get("SubRouteUID"), located_at=located_at,
+                SubRouteUID=row.get("SubRouteUID"), route_id=route_id, located_at=located_at,
                 heading=azimuth % 360 if azimuth is not None and 0 <= azimuth <= 360 else None)
     return list(vehicles.values())
 
@@ -337,22 +340,25 @@ class DashboardCollector:
             routes = await self.capture(lambda: self.fetch(base + "GetRoute.gz"), records)
             if routes.data:
                 names = normalize_route_map(routes.data)
-                aliases = {
-                    str(row["pathAttributeId"]): str(row.get("pathAttributeName") or row["nameZh"])
-                    for row in routes.data if row.get("pathAttributeId") and row.get("nameZh")
-                }
+                canonical_aliases = {}
+                display_aliases = {}
                 geometry_names = {}
                 for row in routes.data:
-                    if not row.get("nameZh"):
+                    path_id, name = row.get("pathAttributeId"), row.get("nameZh")
+                    if not name:
                         continue
                     try:
-                        geometry_names[str(field(row, "Id", "ID", "id", "RouteID"))] = str(row["nameZh"])
+                        route_id = str(field(row, "Id", "ID", "id", "RouteID"))
                     except KeyError:
                         pass
-                    if row.get("pathAttributeId"):
-                        geometry_names[str(row["pathAttributeId"])] = str(row["nameZh"])
-                self.names[city] = names
-                self.map_names[city] = {**aliases, **names}
+                    else:
+                        geometry_names[route_id] = str(name)
+                    if path_id:
+                        canonical_aliases[str(path_id)] = normalize_route_name(name)
+                        display_aliases[str(path_id)] = str(row.get("pathAttributeName") or name)
+                        geometry_names[str(path_id)] = str(name)
+                self.names[city] = {**canonical_aliases, **names}
+                self.map_names[city] = {**display_aliases, **names}
                 self.route_geometry_names[city] = geometry_names
                 self.next_route_refresh[city] = now + timedelta(hours=6)
 
@@ -379,7 +385,7 @@ class DashboardCollector:
             result = normalize_buses(rows, routes, self.route_overrides)
             if not result and not routes:
                 raise ValueError("缺少路線 ID 對照或無符合路線")
-            return result
+            return [{**row, "city": city} for row in result]
 
         names = {**self.map_names.get(city, {}), **self.route_overrides}
         buses = gps
@@ -391,7 +397,7 @@ class DashboardCollector:
         return (
             buses,
             FeedSample(normalize_etas(eta.data), eta.error) if eta.data is not None else eta,
-            FeedSample(map_vehicles(gps.data, names, city, self.route_geometry_names.get(city, {})), gps.error)
+            FeedSample(map_vehicles(gps.data, names, city, self.route_geometry_names.get(city)), gps.error)
             if gps.data is not None else gps,
             FeedSample(map_stops(stops.data, eta.data or [], names, city), stops.error or eta.error)
             if stops.data is not None else FeedSample(error=stops.error),
@@ -412,7 +418,7 @@ class DashboardCollector:
             return FeedSample(combine(available) if available else None, ", ".join(errors) or None)
 
         def merge_gps(groups):
-            return list({(row["RouteID"], row["GoBack"], row["BusID"], row["DataTime"]): row
+            return list({(row["city"], row["RouteID"], row["GoBack"], row["BusID"], row["DataTime"]): row
                          for group in groups for row in group}.values())
 
         def merge_eta(groups):
