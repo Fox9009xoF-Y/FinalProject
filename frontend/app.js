@@ -161,6 +161,105 @@ function keepMissingTrains(previous, result, secondsSinceReceived) {
     elapsed, trains: [...result.trains, ...retained] };
 }
 
+const METERS_PER_DEGREE = 111_320;
+const MAX_TRACK_SNAP_METERS = 350;
+
+function trackSegmentLength(a, b) {
+  const scale = Math.cos((a[1] + b[1]) * Math.PI / 360);
+  return Math.hypot((b[0] - a[0]) * scale * METERS_PER_DEGREE,
+    (b[1] - a[1]) * METERS_PER_DEGREE);
+}
+
+function projectToTrack(point, coordinates) {
+  let distanceAlong = 0;
+  let best;
+  for (let i = 1; i < coordinates.length; i++) {
+    const a = coordinates[i - 1], b = coordinates[i];
+    const scale = Math.cos((a[1] + b[1] + point[1]) * Math.PI / 540);
+    const dx = (b[0] - a[0]) * scale * METERS_PER_DEGREE;
+    const dy = (b[1] - a[1]) * METERS_PER_DEGREE;
+    const px = (point[0] - a[0]) * scale * METERS_PER_DEGREE;
+    const py = (point[1] - a[1]) * METERS_PER_DEGREE;
+    const lengthSq = dx * dx + dy * dy;
+    const fraction = lengthSq ? Math.max(0, Math.min(1, (px * dx + py * dy) / lengthSq)) : 0;
+    const coordinate = [a[0] + (b[0] - a[0]) * fraction, a[1] + (b[1] - a[1]) * fraction];
+    const segmentLength = Math.sqrt(lengthSq);
+    const separation = Math.hypot(px - dx * fraction, py - dy * fraction);
+    if (!best || separation < best.separation) {
+      best = { coordinate, separation, distanceAlong: distanceAlong + segmentLength * fraction };
+    }
+    distanceAlong += segmentLength;
+  }
+  return best;
+}
+
+function motionTrackPath(motion, tracks) {
+  if (!motion.from || !motion.to) return null;
+  const directLength = trackSegmentLength(motion.from, motion.to);
+  let best;
+  for (const path of tracks) {
+    if (path.length < 2) continue;
+    const start = projectToTrack(motion.from, path);
+    const end = projectToTrack(motion.to, path);
+    if (!start || !end || start.separation > MAX_TRACK_SNAP_METERS || end.separation > MAX_TRACK_SNAP_METERS) continue;
+    const pathLength = Math.abs(end.distanceAlong - start.distanceAlong);
+    if (directLength > 20 && (pathLength < directLength * 0.4 || pathLength > directLength * 4 + 200)) continue;
+    const score = start.separation + end.separation + Math.abs(pathLength - directLength) * 0.05;
+    if (best && score >= best.score) continue;
+    const low = Math.min(start.distanceAlong, end.distanceAlong);
+    const high = Math.max(start.distanceAlong, end.distanceAlong);
+    const middle = [];
+    let along = 0;
+    for (let i = 1; i < path.length; i++) {
+      along += trackSegmentLength(path[i - 1], path[i]);
+      if (along > low + 0.01 && along < high - 0.01) middle.push(path[i]);
+    }
+    if (start.distanceAlong > end.distanceAlong) middle.reverse();
+    best = { score, path: [start.coordinate, ...middle, end.coordinate] };
+  }
+  return best?.path ?? null;
+}
+
+function nearestTrackCoordinate(point, tracks) {
+  let best;
+  for (const path of tracks) {
+    const projected = path.length > 1 && projectToTrack(point, path);
+    if (projected && (!best || projected.separation < best.separation)) best = projected;
+  }
+  return best?.separation <= MAX_TRACK_SNAP_METERS ? best.coordinate : null;
+}
+
+function trackPosition(path, progress) {
+  const lengths = path.slice(1).map((point, index) => trackSegmentLength(path[index], point));
+  const total = lengths.reduce((sum, length) => sum + length, 0);
+  if (!total) return { coordinate: path[0], heading: undefined };
+  let remaining = total * Math.max(0, Math.min(1, progress));
+  for (let i = 0; i < lengths.length; i++) {
+    if (remaining <= lengths[i] || i === lengths.length - 1) {
+      const fraction = lengths[i] ? remaining / lengths[i] : 0;
+      const a = path[i], b = path[i + 1];
+      const latitude = (a[1] + b[1]) / 2;
+      const east = (b[0] - a[0]) * Math.cos(latitude * Math.PI / 180);
+      const north = b[1] - a[1];
+      const heading = (Math.atan2(east, north) * 180 / Math.PI + 360) % 360;
+      return { coordinate: [a[0] + (b[0] - a[0]) * fraction, a[1] + (b[1] - a[1]) * fraction], heading };
+    }
+    remaining -= lengths[i];
+  }
+  return { coordinate: path.at(-1), heading: undefined };
+}
+
+function prepareMetroTrainTracks(snapshot, routeData) {
+  const tracks = new Map((routeData?.features || []).map(route => [route.id ?? route.properties?.code,
+    route.geometry?.type === "LineString" ? [route.geometry.coordinates] : route.geometry?.coordinates || []]));
+  return { ...snapshot, trackRoutesApplied: true, trains: (snapshot.trains || []).map(train => {
+    const lineTracks = tracks.get(train.line_id) || [];
+    return { ...train,
+      trackStation: train.coordinates ? nearestTrackCoordinate(train.coordinates, lineTracks) : null,
+      motion: train.motion?.map(motion => ({ ...motion, trackPath: motionTrackPath(motion, lineTracks) })) };
+  }) };
+}
+
 function trainPositions(snapshot, elapsed) {
   const features = [];
   const retainedScopes = new Set(snapshot.trains.filter(train => elapsed < train.pending_until)
@@ -176,11 +275,22 @@ function trainPositions(snapshot, elapsed) {
       const motion = train.motion.find(window => window.start <= elapsed && elapsed < window.end);
       if (!motion) continue;
       const progress = (elapsed - motion.start) / (motion.end - motion.start);
-      coordinates = motion.from.map((start, axis) => start + (motion.to[axis] - start) * progress);
+      if (snapshot.trackRoutesApplied) {
+        if (!motion.trackPath) continue;
+        const position = trackPosition(motion.trackPath, progress);
+        coordinates = position.coordinate;
+        heading = position.heading ?? motion.heading ?? heading;
+      } else {
+        coordinates = motion.from.map((start, axis) => start + (motion.to[axis] - start) * progress);
+      }
       label = motion.label;
-      heading = motion.heading ?? heading;
+      if (!snapshot.trackRoutesApplied) heading = motion.heading ?? heading;
       badge = train.source === "openfun" ? `${train.line_id} 歐噴｜站間推估` : `${train.line_id} 班表推估`;
     } else if (train.source === "openfun") {
+      if (snapshot.trackRoutesApplied) {
+        if (!train.trackStation) continue;
+        coordinates = train.trackStation;
+      }
       badge = `${train.line_id} 歐噴｜列車進站`;
     }
     features.push({
@@ -553,6 +663,7 @@ function startDashboard() {
     const received = performance.now();
     trainSnapshot = keepMissingTrains(trainSnapshot, result, (received - scheduleReceived) / 1000);
     scheduleReceived = received;
+    if (state.mrtLayers.mrt_routes) trainSnapshot = prepareMetroTrainTracks(trainSnapshot, state.mrtLayers.mrt_routes);
     updatePointPopup();
     setTimeout(refreshMrtSchedule, 5_000);
   }
@@ -562,7 +673,8 @@ function startDashboard() {
     if (frame - lastTrainFrame >= 65 && ((enabled && trainSnapshot.trains.length) || trainsRendered)) {
       lastTrainFrame = frame;
       const elapsed = trainSnapshot.elapsed + (performance.now() - scheduleReceived) / 1000;
-      const data = enabled ? trainPositions(trainSnapshot, elapsed) : EMPTY;
+      const data = enabled && trainSnapshot.trackRoutesApplied
+        ? trainPositions(trainSnapshot, elapsed) : EMPTY;
       state.map.getSource(TRAIN_LAYER).setData(data);
       trainsRendered = Boolean(data.features.length);
     }
@@ -666,6 +778,7 @@ function startDashboard() {
   async function loadMrtLayers(map) {
     try {
       state.mrtLayers = await metroMap;
+      trainSnapshot = prepareMetroTrainTracks(trainSnapshot, state.mrtLayers.mrt_routes);
       for (const color of new Set(state.mrtLayers.mrt_routes.features.map(route => route.properties.color))) {
         addVehicleImages(map, `metro-${color}`, color, "#fff");
       }
@@ -951,6 +1064,7 @@ function startDashboard() {
 if (typeof module !== "undefined") {
   module.exports = { bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures,
     bindPointLayers, bindMetroView, metroFitPadding, vehicleDetails, arrivalDetails, pointSourceData,
-    addMapLayers, mapHits, updateMetroStationStyle, scheduleView, trainPositions, keepMissingTrains, bindCrowdingEmbed, selectVehicleRoute };
+    addMapLayers, mapHits, updateMetroStationStyle, scheduleView, trainPositions, keepMissingTrains,
+    prepareMetroTrainTracks, bindCrowdingEmbed, selectVehicleRoute };
 }
 if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", startDashboard);

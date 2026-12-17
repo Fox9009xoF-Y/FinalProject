@@ -29,7 +29,7 @@ test("metro train estimates follow the real route curve and never fall back to s
   const snapshot = { elapsed: 5, trackRoutesApplied: false, trains: [
     { id: "moving", line_id: "BL", motion: [{ start: 0, end: 10, from: [0, 0], to: [1, 1], label: "推估" }] },
     { id: "stopped", line_id: "BL", source: "openfun", position_kind: "station",
-      coordinates: [0.5, 0.2], label: "進站" },
+      coordinates: [0.5, 0.0002], label: "進站" },
   ] };
   const prepared = dashboard.prepareMetroTrainTracks(snapshot, tracks);
   const positions = dashboard.trainPositions(prepared, 5).features;
