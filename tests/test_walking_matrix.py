@@ -124,6 +124,23 @@ class WalkingTimeAPITests(unittest.IsolatedAsyncioTestCase):
             status, _ = await get_json(app, "bus:001", "bike:001")
             self.assertEqual(status, 503)
 
+    async def test_endpoint_does_not_serve_an_incomplete_matrix(self):
+        from backend.main import create_app
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "partial.sqlite3"
+            with closing(sqlite3.connect(path)) as connection:
+                connection.execute("CREATE TABLE build_info (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+                connection.execute("INSERT INTO build_info VALUES ('complete', 'false')")
+                connection.execute("""CREATE TABLE walking_times (
+                    origin_id TEXT NOT NULL, destination_id TEXT NOT NULL, duration_seconds REAL,
+                    PRIMARY KEY(origin_id, destination_id))""")
+                connection.commit()
+            app = create_app(offline=True, corridors=[], patterns=[], candidates=[], replay_snapshots=[],
+                             walking_matrix_path=path)
+            status, _ = await get_json(app, "bus:001", "bike:001")
+            self.assertEqual(status, 503)
+
 
 async def get_json(app, origin_id, destination_id):
     from urllib.parse import urlencode
