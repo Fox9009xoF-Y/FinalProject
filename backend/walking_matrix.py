@@ -1,0 +1,304 @@
+"""雙北站點全配對步行時間矩陣。時間單位為秒。"""
+
+import argparse
+import csv
+import hashlib
+import json
+import math
+import sqlite3
+import sys
+from contextlib import closing
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+
+BOUNDS = (121.40, 24.95, 121.65, 25.15)
+MAX_BATCH_SIZE = 20
+KINDS = ("bus", "bike", "mrt")
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, url):
+        return None
+
+
+LOCAL_HTTP = build_opener(ProxyHandler({}), NoRedirect())
+
+
+@dataclass(frozen=True)
+class Point:
+    id: str
+    kind: str
+    source_id: str
+    lon: float
+    lat: float
+
+
+def load_points(path, kind):
+    """讀取 id/lon/lat CSV，保留專題雙北 bbox 內的有效 WGS84 點位。"""
+    if kind not in KINDS:
+        raise ValueError(f"未知站點種類：{kind}")
+    points, seen = [], set()
+    west, south, east, north = BOUNDS
+    with Path(path).open(encoding="utf-8-sig", newline="") as stream:
+        rows = csv.DictReader(stream)
+        if rows.fieldnames is None or not {"id", "lon", "lat"}.issubset(rows.fieldnames):
+            raise ValueError(f"{path} 缺少 id、lon 或 lat 欄位")
+        for row in rows:
+            source_id = (row.get("id") or "").strip()
+            try:
+                lon, lat = float(row["lon"]), float(row["lat"])
+            except (KeyError, TypeError, ValueError) as error:
+                raise ValueError(f"{path} 第 {rows.line_num} 行座標無效") from error
+            if (not source_id or source_id in seen or not math.isfinite(lon) or not math.isfinite(lat)
+                    or not -180 <= lon <= 180 or not -90 <= lat <= 90):
+                raise ValueError(f"{path} 第 {rows.line_num} 行 ID 或 WGS84 座標無效／重複")
+            seen.add(source_id)
+            if west <= lon <= east and south <= lat <= north:
+                points.append(Point(f"{kind}:{source_id}", kind, source_id, lon, lat))
+    if not points:
+        raise ValueError(f"{path} 在指定雙北路由範圍內沒有站點")
+    return points
+
+
+def load_all_points(bus_path, bike_path, mrt_path):
+    """載入公車站、YouBike 站及捷運出口；每個出口都是獨立節點。"""
+    points = []
+    for kind, path in zip(KINDS, (bus_path, bike_path, mrt_path)):
+        points.extend(load_points(path, kind))
+    return points
+
+
+def chunks(items, size):
+    for start in range(0, len(items), size):
+        yield items[start:start + size]
+
+
+class ValhallaPedestrianMatrix:
+    def __init__(self, base_url="http://127.0.0.1:8002", *, timeout=120, batch_size=20):
+        parsed = urlsplit(base_url)
+        if (parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "::1", "localhost"}
+                or parsed.path not in {"", "/"} or parsed.username is not None
+                or parsed.query or parsed.fragment):
+            raise ValueError("步行 Valhalla 須使用本機 HTTP 位址")
+        if type(batch_size) is not int or not 1 <= batch_size <= MAX_BATCH_SIZE:
+            raise ValueError(f"批次大小必須介於 1 到 {MAX_BATCH_SIZE}")
+        self.url = base_url.rstrip("/") + "/sources_to_targets"
+        self.timeout = timeout
+        self.batch_size = batch_size
+
+    def __call__(self, sources, targets):
+        if not sources or not targets or len(sources) > self.batch_size or len(targets) > self.batch_size:
+            raise ValueError("Valhalla 來源及目的地批次須各有 1 至批次大小筆")
+        payload = {
+            "sources": [{"lon": point.lon, "lat": point.lat} for point in sources],
+            "targets": [{"lon": point.lon, "lat": point.lat} for point in targets],
+            "costing": "pedestrian",
+            "costing_options": {"pedestrian": {"type": "foot"}},
+            "units": "kilometers",
+            "verbose": False,
+        }
+        request = Request(self.url, data=json.dumps(payload).encode(),
+                          headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            with LOCAL_HTTP.open(request, timeout=self.timeout) as response:
+                body = json.load(response)
+        except HTTPError as error:
+            raise RuntimeError(f"Valhalla 步行矩陣 API HTTP {error.code}") from error
+        except (OSError, URLError, ValueError) as error:
+            raise RuntimeError("Valhalla 步行矩陣 API 無法連線或回應無效") from error
+        return validate_durations(body, len(sources), len(targets))
+
+
+def validate_durations(body, source_count, target_count):
+    try:
+        durations = body["sources_to_targets"]["durations"]
+        if not isinstance(durations, list) or len(durations) != source_count:
+            raise ValueError
+        matrix = []
+        for row in durations:
+            if not isinstance(row, list) or len(row) != target_count:
+                raise ValueError
+            parsed = []
+            for seconds in row:
+                if seconds is not None and (type(seconds) not in (int, float)
+                                            or not math.isfinite(seconds) or seconds < 0):
+                    raise ValueError
+                parsed.append(seconds)
+            matrix.append(parsed)
+        return matrix
+    except (KeyError, TypeError, ValueError) as error:
+        raise RuntimeError("Valhalla 回傳的步行矩陣格式或秒數無效") from error
+
+
+def input_signature(points, batch_size):
+    canonical = {
+        "batch_size": batch_size,
+        "points": [[point.id, point.kind, point.source_id, point.lon, point.lat] for point in points],
+    }
+    encoded = json.dumps(canonical, ensure_ascii=False, allow_nan=False,
+                         separators=(",", ":"), sort_keys=True).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def create_database(connection, points, signature, batch_size):
+    connection.execute("PRAGMA foreign_keys = ON")
+    connection.executescript("""
+        CREATE TABLE IF NOT EXISTS build_info (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS points (
+            id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL,
+            source_id TEXT NOT NULL,
+            lon REAL NOT NULL,
+            lat REAL NOT NULL,
+            point_index INTEGER NOT NULL UNIQUE
+        );
+        CREATE TABLE IF NOT EXISTS walking_times (
+            origin_id TEXT NOT NULL REFERENCES points(id),
+            destination_id TEXT NOT NULL REFERENCES points(id),
+            duration_seconds REAL,
+            PRIMARY KEY (origin_id, destination_id)
+        );
+        CREATE TABLE IF NOT EXISTS completed_batches (
+            source_block INTEGER NOT NULL,
+            target_block INTEGER NOT NULL,
+            PRIMARY KEY (source_block, target_block)
+        );
+    """)
+    stored_signature = connection.execute(
+        "SELECT value FROM build_info WHERE key = 'input_signature'").fetchone()
+    if stored_signature is not None:
+        if stored_signature[0] != signature:
+            raise ValueError("輸入資料或批次設定不同；請使用新的輸出資料庫")
+        return
+    has_data = any(connection.execute(f"SELECT EXISTS(SELECT 1 FROM {table})").fetchone()[0]
+                   for table in ("points", "walking_times", "completed_batches"))
+    if has_data:
+        raise ValueError("輸出資料庫已有未識別資料；請使用新的輸出資料庫")
+    connection.executemany("INSERT INTO points VALUES (?, ?, ?, ?, ?, ?)", (
+        (point.id, point.kind, point.source_id, point.lon, point.lat, index)
+        for index, point in enumerate(points)
+    ))
+    connection.executemany("INSERT INTO build_info(key, value) VALUES (?, ?)", (
+        ("schema_version", "1"), ("input_signature", signature),
+        ("batch_size", str(batch_size)), ("complete", "false"),
+        ("costing", "pedestrian"), ("pedestrian_type", "foot"),
+    ))
+    connection.commit()
+
+
+def build(bus_path, bike_path, mrt_path, output, router, *, batch_size=None, progress=None):
+    """建立或續跑 SQLite 內所有點位的有向配對。"""
+    if batch_size is None:
+        batch_size = getattr(router, "batch_size", MAX_BATCH_SIZE)
+    if type(batch_size) is not int or not 1 <= batch_size <= MAX_BATCH_SIZE:
+        raise ValueError(f"批次大小必須介於 1 到 {MAX_BATCH_SIZE}")
+    points = load_all_points(bus_path, bike_path, mrt_path)
+    signature = input_signature(points, batch_size)
+    blocks = list(chunks(points, batch_size))
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(output)
+    try:
+        create_database(connection, points, signature, batch_size)
+        total_batches = len(blocks) ** 2
+        processed_batches = 0
+        for source_index, sources in enumerate(blocks):
+            for target_index, targets in enumerate(blocks):
+                done = connection.execute(
+                    "SELECT 1 FROM completed_batches WHERE source_block=? AND target_block=?",
+                    (source_index, target_index),
+                ).fetchone()
+                if done:
+                    processed_batches += 1
+                    continue
+                durations = router(sources, targets)
+                if not isinstance(durations, list) or len(durations) != len(sources):
+                    raise RuntimeError("步行矩陣缺少來源列")
+                rows = []
+                for source, row in zip(sources, durations):
+                    if not isinstance(row, list) or len(row) != len(targets):
+                        raise RuntimeError("步行矩陣缺少目的地欄")
+                    for target, seconds in zip(targets, row):
+                        if seconds is not None and (type(seconds) not in (int, float)
+                                                    or not math.isfinite(seconds) or seconds < 0):
+                            raise RuntimeError("步行矩陣含無效秒數")
+                        rows.append((source.id, target.id, seconds))
+                with connection:
+                    connection.executemany("""INSERT OR REPLACE INTO walking_times
+                        (origin_id, destination_id, duration_seconds) VALUES (?, ?, ?)""", rows)
+                    connection.execute("INSERT INTO completed_batches VALUES (?, ?)",
+                                       (source_index, target_index))
+                processed_batches += 1
+                if progress is not None and (processed_batches % 100 == 0
+                                              or processed_batches == total_batches):
+                    progress(processed_batches, total_batches)
+        with connection:
+            connection.execute("UPDATE build_info SET value='true' WHERE key='complete'")
+        pair_count = connection.execute("SELECT COUNT(*) FROM walking_times").fetchone()[0]
+        unreachable = connection.execute(
+            "SELECT COUNT(*) FROM walking_times WHERE duration_seconds IS NULL").fetchone()[0]
+        return {"point_count": len(points), "pair_count": pair_count,
+                "unreachable_pairs": unreachable, "complete": True}
+    finally:
+        connection.close()
+
+
+class WalkingTimeMatrix:
+    def __init__(self, path):
+        self.path = Path(path)
+
+    def lookup(self, origin_id, destination_id):
+        if not self.path.is_file():
+            raise FileNotFoundError(self.path)
+        uri = self.path.resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as connection:
+            complete = connection.execute(
+                "SELECT value FROM build_info WHERE key='complete'").fetchone()
+            if complete is None or complete[0] != "true":
+                raise WalkingMatrixNotReadyError("步行時間矩陣尚未完成")
+            row = connection.execute(
+                "SELECT duration_seconds FROM walking_times WHERE origin_id=? AND destination_id=?",
+                (origin_id, destination_id),
+            ).fetchone()
+        if row is None:
+            return None
+        if row[0] is None:
+            return {"status": "unreachable", "duration_seconds": None}
+        return {"status": "ok", "duration_seconds": row[0]}
+
+
+class WalkingMatrixNotReadyError(RuntimeError):
+    """步行時間矩陣仍在建置，尚不能提供查詢。"""
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bus", type=Path, required=True, help="公車站點 id,lon,lat CSV")
+    parser.add_argument("--bike", type=Path, required=True, help="YouBike 站點 id,lon,lat CSV")
+    parser.add_argument("--mrt", type=Path, required=True, help="捷運出口 CSV，需含 id,lon,lat")
+    parser.add_argument("--output", type=Path, required=True, help="輸出 SQLite 檔案")
+    parser.add_argument("--valhalla", default="http://127.0.0.1:8002", help="本機 Valhalla HTTP 位址")
+    parser.add_argument("--batch-size", type=int, default=MAX_BATCH_SIZE,
+                        help=f"每批來源及目的地數（1–{MAX_BATCH_SIZE}）")
+    args = parser.parse_args(argv)
+    try:
+        router = ValhallaPedestrianMatrix(args.valhalla, batch_size=args.batch_size)
+        stats = build(args.bus, args.bike, args.mrt, args.output, router,
+                      progress=lambda done, total: print(f"已完成路由批次 {done}/{total}"))
+    except (OSError, ValueError, RuntimeError, sqlite3.Error) as error:
+        print(f"步行矩陣建置失敗：{error}", file=sys.stderr)
+        return 1
+    print(f"{args.output}：{stats['point_count']} 個點位，{stats['pair_count']} 組有向配對，"
+          f"{stats['unreachable_pairs']} 組無路徑。")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

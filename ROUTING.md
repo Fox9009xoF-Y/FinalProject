@@ -80,9 +80,9 @@ foreach ($hills in @(0, 1)) {
 | --- | --- | --- |
 | `data/bus.csv` | 一支公車站牌 | 站位 ID，同一支站牌跨多條路線時先去重 |
 | `data/bike.csv` | 一處 YouBike 2.0 站點 | `sno` 或來源所用的站點代碼 |
-| `data/mrt.csv` | 一個臺北捷運出口 | 出入口代碼。若代碼只在站內唯一，組合車站與出口編號 |
+| `data/mrt_exits.csv` | 一個臺北捷運出口 | 出入口代碼。若代碼只在站內唯一，組合車站與出口編號 |
 
-原始資料欄名依來源轉成上述欄位。臺北公車位置圖使用 TWD97，請依附帶 CRS 先用 GIS 重投影至 EPSG:4326，再匯出 lon／lat。捷運請選出入口座標。腳本會略過指定 bbox 以外的站點，資料沒有任何範圍內站點時會回報錯誤。請保存三份標準化 CSV 的 SHA-256。
+原始資料欄名依來源轉成上述欄位。臺北公車位置圖使用 TWD97，請依附帶 CRS 先用 GIS 重投影至 EPSG:4326，再匯出 lon／lat。捷運請選出入口座標。腳本會略過指定 bbox 以外的站點，資料沒有任何範圍內站點時會回報錯誤。請保存三份標準化 CSV 的 SHA-256。`data/mrt_exits.csv` 可直接作為捷運出口輸入；公車與 YouBike 標準 CSV 目前只有標頭，需補上真實座標。
 
 [臺北公車站牌](https://data.gov.tw/dataset/121156) · [新北公車站位](https://data.gov.tw/dataset/123091) · [臺北 YouBike 2.0](https://data.gov.tw/dataset/137993) · [新北 YouBike 2.0](https://data.gov.tw/dataset/146969) · [臺北捷運出口](https://data.gov.tw/dataset/128428)
 
@@ -93,9 +93,9 @@ python -m venv .venv-routing
 $py = '.\.venv-routing\Scripts\python.exe'
 & $py -m pip install -r requirements-routing.txt
 & $py -m unittest discover -s tests -p 'test_*.py' -v
-& $py build_spatial_matrix.py --bus data/bus.csv --bike data/bike.csv --mrt data/mrt.csv --output output/matrix-01
+& $py build_spatial_matrix.py --bus data/bus.csv --bike data/bike.csv --mrt data/mrt_exits.csv --output output/matrix-01
 if ($LASTEXITCODE -ne 0) { throw '第一份矩陣建置失敗' }
-& $py build_spatial_matrix.py --bus data/bus.csv --bike data/bike.csv --mrt data/mrt.csv --output output/matrix-02
+& $py build_spatial_matrix.py --bus data/bus.csv --bike data/bike.csv --mrt data/mrt_exits.csv --output output/matrix-02
 if ($LASTEXITCODE -ne 0) { throw '第二份矩陣建置失敗' }
 foreach ($name in 'bus_to_bike_pairs.json', 'bike_to_mrt_pairs.json') {
     $first = (Get-FileHash -LiteralPath "output/matrix-01/$name").Hash
@@ -106,3 +106,24 @@ foreach ($name in 'bus_to_bike_pairs.json', 'bike_to_mrt_pairs.json') {
 ```
 
 每個來源 ID 的目的地集合位於 `pairs[來源 ID]`。查到的配對包含 `distance_m`（WGS84 橢球直線距離）、`duration_seconds`（Valhalla 估算騎乘秒數）與 `polyline`（原生 Polyline6，解碼順序是緯度、經度。轉成 GeoJSON 時使用經度、緯度）。有資格但無自行車路徑的配對標記為 `unroutable`，時間與折線為 `null`。連線、伺服器或回應格式故障會使整次建置失敗。輸出目錄已有相同結果可重跑，有不同結果時請指定新的目錄。只在更新路網、站點或路由參數時重算。
+
+## 5. 計算所有站點之間的步行時間
+
+`build_walking_matrix.py` 使用 Valhalla 的 `/sources_to_targets` 步行矩陣服務，以 `pedestrian` 成本計算；站點每 20 個來源與 20 個目的地分批送出。所有公車站、YouBike 站與捷運出口都放進同一組點位，矩陣包含同類站點配對、跨類別配對、自己到自己的配對，以及 A→B 和 B→A 各自的秒數。捷運 CSV 的每一個出口都是獨立節點。矩陣時間以整數或小數秒儲存；Valhalla 回傳無路徑時存為 SQL `NULL`。
+
+準備好三份標準化 CSV 並啟動本機 Valhalla 後，在專案根目錄執行：
+
+```powershell
+& $py build_walking_matrix.py --bus data/bus.csv --bike data/youbike-runtime/bike.csv --mrt data/mrt_exits.csv --output data/walking_times.sqlite3 --valhalla http://127.0.0.1:8002 --batch-size 20
+if ($LASTEXITCODE -ne 0) { throw '步行時間矩陣建置失敗' }
+```
+
+建置器會建立 `data/walking_times.sqlite3`，逐批寫入且能從已完成的批次續跑；輸入站點或批次大小改變時，請改用新的輸出檔。所有有向配對數為 N²，批次呼叫數約為 `ceil(N/20)²`，站點多時會需要較長建置時間及較大的 SQLite 檔。只有全部批次完成後，後端才會標記矩陣可查詢。無路徑結果是 200 且 `status=unreachable`；查無站點配對是 404；矩陣不存在或尚未完成是 503。
+
+後端啟動後可用下列查詢取得單組步行秒數；ID 需帶類別前綴，例如 `bus:001`、`bike:Taipei:001` 或 `mrt:古亭:1`：
+
+```text
+GET /api/walking-time?origin_id=bus%3A001&destination_id=mrt%3A%E5%8F%A4%E4%BA%AD%3A1
+```
+
+這份靜態矩陣反映建立時的 OSM 路網與站點座標，不是即時人流預測。Valhalla `/sources_to_targets` 的多對多矩陣格式及步行成本選項見[官方矩陣 API](https://valhalla.github.io/valhalla/api/matrix/)與[步行成本選項](https://valhalla.github.io/valhalla/api/route/api-reference/#pedestrian-costing-options)。

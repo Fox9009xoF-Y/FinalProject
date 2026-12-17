@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import os
+import sqlite3
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -21,6 +22,7 @@ from .mrt_openfun import (
     circular_station_codes, transfer_arrival,
 )
 from .routing_engine import ARRIVAL_GPS_MAX_AGE, POLL_INTERVAL_SECONDS, TrafficHistory, advise, collection
+from .walking_matrix import WalkingMatrixNotReadyError, WalkingTimeMatrix
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(__file__).resolve().parent / "data"
@@ -112,7 +114,7 @@ class LiveCache:
 
 
 def create_app(*, collector=None, clock=None, corridors=None, patterns=None, candidates=None,
-               replay_snapshots=None, offline=False, arrival_collector=None):
+               replay_snapshots=None, offline=False, arrival_collector=None, walking_matrix_path=None):
     corridors = local_json("corridors.geojson")["features"] if corridors is None else corridors
     patterns = local_json("service_patterns.json")["patterns"] if patterns is None else patterns
     candidates = local_json("bailout_candidates.json")["candidates"] if candidates is None else candidates
@@ -120,6 +122,8 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
         replay_snapshots = local_json("replay_snapshots.json")["snapshots"]
     archive = {replay_time(row["timestamp"]): row for row in replay_snapshots}
     cache = LiveCache(corridors)
+    walking_matrix = WalkingTimeMatrix(
+        walking_matrix_path or ROOT / "data" / "walking_times.sqlite3")
     clock = clock if clock is not None else lambda: datetime.now(TAIPEI)
     use_live_arrivals = not offline and collector is None
     if collector is None:
@@ -249,6 +253,19 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
     @app.get("/api/live")
     async def live():
         return cache.snapshot(clock())
+
+    @app.get("/api/walking-time")
+    async def walking_time(origin_id: str = Query(min_length=1, max_length=255),
+                           destination_id: str = Query(min_length=1, max_length=255)):
+        try:
+            result = walking_matrix.lookup(origin_id, destination_id)
+        except (FileNotFoundError, WalkingMatrixNotReadyError) as error:
+            raise HTTPException(status_code=503, detail="步行時間矩陣尚未建立") from error
+        except sqlite3.Error as error:
+            raise HTTPException(status_code=503, detail="步行時間矩陣暫時無法讀取") from error
+        if result is None:
+            raise HTTPException(status_code=404, detail="找不到這組站點配對")
+        return {"origin_id": origin_id, "destination_id": destination_id, **result}
 
     @app.get("/api/mrt-map")
     async def metro_map():

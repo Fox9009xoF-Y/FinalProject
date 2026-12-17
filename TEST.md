@@ -1,5 +1,11 @@
 # 測試紀錄
 
+## 全站點雙向步行時間矩陣（2026-12-17）
+
+- 紅燈提交 `bac00a6` 加入 Valhalla 批次、所有有向配對、捷運出口、續跑、無路徑與 API 測試；接著補 `3779005` 確認未完成矩陣必須回 503。實作後步行矩陣 7 項自動測試通過。Valhalla 使用 `/sources_to_targets` 多對多矩陣及 `pedestrian`／`foot` 成本，參考[官方矩陣 API](https://valhalla.github.io/valhalla/api/matrix/)。
+- Node 全量 `node --test tests/*.mjs`：41 項通過。Python 全量包含 78 項；其中 76 項通過。`test_dashboard_layers.DashboardLayersTests.test_bus_routes_geojson_is_served_alongside_metro_map` 和 `test_mrt_map.MrtMapTests.test_dashboard_revalidates_its_page_and_static_assets` 在目前 Python 3.14.7／暫存 FastAPI 環境的程序內 ASGI 靜態檔案測試停滯，因此排除於 76 項執行外；直接全量執行亦因相同停滯而中止。暫存環境安裝 FastAPI 與專案指定的 Uvicorn 0.35.0，沒有修改專案相依檔。
+- 真實矩陣未生成：`data/bus.csv` 和 `data/bike.csv` 目前都只有標頭；尚無 `data/youbike-runtime/bike.csv`；`data/mrt_exits.csv` 有 390 個出口列，其中 385 個位於矩陣 bbox 內；本機 `127.0.0.1:8002/status` 無回應，環境也找不到 Docker 指令。建置器、SQLite 查詢與 API 已完成，真實站點來源和 Valhalla 路網備妥後才能產出秒數矩陣。
+
 ## PR #5 公車高亮與捷運整合（2026-12-17）
 
 - Python 3.12.10、Node.js 24.24.0、FastAPI 0.116.1、Uvicorn 0.35.0。新增案例先重現公車 GeoJSON 路由缺失、地圖未收到支線欄位，以及固定 GPS 缺明示支線時選到同名路線的問題。整合後 `python -m unittest discover -s tests -v` 71 項、`node --test tests/*.test.mjs` 41 項和 `node --check frontend/app.js` 通過。
