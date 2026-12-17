@@ -21,6 +21,13 @@ test("轉乘推薦可選地圖起終點、設定起點抵達時間並在頁首�
   assert.match(app, /journeyPickTarget/);
 });
 
+test("轉乘推薦仍載入實際捷運路網並以路網資料配對即時列車", () => {
+  const app = readFileSync(new URL("../frontend/app.js", import.meta.url), "utf8");
+  assert.match(app, /const metroMap = getJson\("\/api\/mrt-map"\)/);
+  assert.match(app, /prepareMetroTrainTracks\(trainSnapshot, state\.mrtLayers\.mrt_routes\)/);
+  assert.match(app, /trainSnapshot\.trackRoutesApplied\s*\?\s*trainPositions\(trainSnapshot, elapsed\)\s*:\s*EMPTY/);
+});
+
 test("地圖選站時保留公車站與 YouBike 站名稱", () => {
   const { pointSourceData } = require("../frontend/app.js");
   const source = pointSourceData({ features: [
