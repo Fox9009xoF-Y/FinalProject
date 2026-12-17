@@ -1,7 +1,9 @@
 """FastAPI 快取、轉乘輸出與離線回放。"""
 
 import asyncio
+import json
 import logging
+import math
 import os
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta
@@ -10,6 +12,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 from mrt_module import MrtNetwork, check_last_train_risk
 
@@ -20,7 +23,9 @@ from .mrt_openfun import (
     ArrivalCache, OpenFunClient, OpenFunHTTPError, POLL_SECONDS as ARRIVAL_POLL_SECONDS,
     circular_station_codes, transfer_arrival,
 )
+from .journey import plan_journey
 from .routing_engine import ARRIVAL_GPS_MAX_AGE, POLL_INTERVAL_SECONDS, TrafficHistory, advise, collection
+from import_mrt_timetable import station_sequences
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(__file__).resolve().parent / "data"
@@ -36,6 +41,14 @@ class DashboardFiles(StaticFiles):
         if path in {".", "index.html", "app.js", "style.css"}:
             response.headers["Cache-Control"] = "no-cache"
         return response
+
+
+class JourneyRequest(BaseModel):
+    origin: tuple[float, float]
+    destination: tuple[float, float]
+    available_in_minutes: int = Field(ge=0, le=180)
+    origin_label: str = Field(default="起點", max_length=100)
+    destination_label: str = Field(default="終點", max_length=100)
 
 
 def local_json(path):
@@ -165,6 +178,33 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
                 metro_stations[code] = {"name": props["name"], "position": feature["geometry"]["coordinates"]}
     arrival_cache = ArrivalCache(arrival_collector, metro_stations, service_timing)
     transfer_options = arrival_cache.options()
+    journey_sequences = {}
+    try:
+        journey_sequences = {line: [code for code, _ in sequence]
+                             for line, sequence in station_sequences(one_source(
+                                 (ROOT / "捷運資料").glob("*_NEW_fixed.csv")))}
+    except (OSError, ValueError, KeyError):
+        LOGGER.warning("無法載入綜合轉乘所需的捷運站序", exc_info=True)
+    journey_segment_times = {(segment.line, segment.from_station, segment.to_station): seconds
+                             for segment, seconds in mrt.segments.items()}
+    bus_route_data = None
+
+    def load_journey_bus_routes():
+        nonlocal bus_route_data
+        if bus_route_data is None:
+            try:
+                with (ROOT / "bus_routes.geojson").open(encoding="utf-8") as source:
+                    bus_route_data = json.load(source)
+            except (OSError, ValueError) as error:
+                LOGGER.warning("無法載入綜合轉乘的公車路線幾何：%s", error)
+                bus_route_data = {"type": "FeatureCollection", "features": []}
+        return bus_route_data
+
+    def route_bike_on_local_roads(origin, destination):
+        from build_spatial_matrix import Station, Valhalla
+
+        router = Valhalla(os.environ.get("VALHALLA_URL", "http://127.0.0.1:8002"), 0.2, timeout=3)
+        return router(Station("journey-origin", *origin), Station("journey-destination", *destination))
 
     async def refresh_once():
         try:
@@ -305,6 +345,25 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
         line = station[:2] if station[:2] in LINES else station[0]
         result = metro_wait(line, start["name"], end["name"], platform, now)
         return {**result, "platform_at": platform.isoformat()}
+
+    @app.post("/api/journey")
+    async def journey(request: JourneyRequest):
+        for point in (request.origin, request.destination):
+            if (not all(math.isfinite(value) for value in point) or not -180 <= point[0] <= 180
+                    or not -90 <= point[1] <= 90):
+                raise HTTPException(status_code=422, detail="起點和終點必須是有效的 WGS84 經緯度")
+        now = clock()
+        if now.tzinfo is None or now.utcoffset() is None:
+            raise HTTPException(status_code=500, detail="伺服器時間缺少時區")
+        snapshot = cache.snapshot(now)
+        result = await asyncio.to_thread(
+            plan_journey, request.origin, request.destination,
+            available_in_minutes=request.available_in_minutes, now=now, mrt_map=mrt_map,
+            station_sequences=journey_sequences, segment_times=journey_segment_times,
+            bus_stops=snapshot["bus_stops"], bike_stations=snapshot["youbike"],
+            bus_routes=load_journey_bus_routes(), bike_router=route_bike_on_local_roads,
+        )
+        return {**result, "origin_label": request.origin_label, "destination_label": request.destination_label}
 
     @app.get("/api/replay-catalog")
     async def replay_catalog():

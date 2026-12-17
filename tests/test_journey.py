@@ -1,6 +1,10 @@
 import unittest
 import httpx
 from datetime import datetime, timezone, timedelta
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 
 class JourneyPlannerTests(unittest.TestCase):
@@ -41,13 +45,14 @@ class JourneyPlannerTests(unittest.TestCase):
         stop_features = [
             {"type": "Feature", "id": f"taipei:{stop}",
              "geometry": {"type": "Point", "coordinates": [lon, 25]},
-             "properties": {"name": stop, "arrivals": [{"route_name": "307", "direction": "0",
+             "properties": {"name": stop, "arrivals": [{"route_name": "307區", "direction": "0",
                                                                "eta_seconds": 90}]}}
             for stop, lon in (("A", 121.001), ("B", 121.009))
         ]
-        route = {"type": "Feature", "properties": {"City": "台北市", "RouteName": "307", "Direction": 0},
+        route = {"type": "Feature", "properties": {"City": "台北市", "RouteName": "307",
+                    "SubRoute": "307區間車", "Direction": 0},
                  "geometry": {"type": "LineString", "coordinates": [[121, 25], [121.01, 25]]}}
-        result = plan_journey([121, 25], [121.01, 25], available_in_minutes=0,
+        result = plan_journey([121.001, 25], [121.009, 25], available_in_minutes=0,
             now=datetime(2026, 12, 17, 10, 0, tzinfo=timezone.utc), mrt_map={}, station_sequences={},
             segment_times={}, bus_stops={"features": stop_features}, bike_stations={"features": []},
             bus_routes={"features": [route]})
@@ -56,6 +61,15 @@ class JourneyPlannerTests(unittest.TestCase):
         self.assertTrue(bus_steps)
         self.assertEqual(bus_steps[0]["transfer_seconds"], 90)
         self.assertTrue(bus_steps[0]["estimated"])
+        self.assertIn("即時到站", bus_steps[0]["transfer_label"])
+
+        delayed = plan_journey([121.001, 25], [121.009, 25], available_in_minutes=2,
+            now=datetime(2026, 12, 17, 10, 0, tzinfo=timezone.utc), mrt_map={}, station_sequences={},
+            segment_times={}, bus_stops={"features": stop_features}, bike_stations={"features": []},
+            bus_routes={"features": [route]})
+        delayed_bus = next(step for step in delayed["steps"] if step["mode"] == "bus")
+        self.assertEqual(delayed_bus["transfer_seconds"], 300)
+        self.assertIn("平均候車", delayed_bus["transfer_label"])
 
     def test_bicycle_prefers_local_road_router_and_uses_its_geometry(self):
         from backend.journey import plan_journey
@@ -84,8 +98,47 @@ class JourneyPlannerTests(unittest.TestCase):
         self.assertFalse(bike_steps[0]["estimated"])
         self.assertEqual(bike_steps[0]["seconds"], 40)
 
+        def unavailable_router(*_):
+            raise RuntimeError("Valhalla 無法連線")
+
+        fallback = plan_journey([121, 25], [121.01, 25], available_in_minutes=0,
+            now=datetime(2026, 12, 17, 10, 0, tzinfo=timezone.utc), mrt_map={}, station_sequences={},
+            segment_times={}, bus_stops={"features": []}, bike_stations={"features": stations},
+            bus_routes={"features": []}, bike_router=unavailable_router)
+        fallback_bike, = [step for step in fallback["steps"] if step["mode"] == "bike"]
+        self.assertTrue(fallback_bike["estimated"])
+        self.assertIn("道路速度估算", fallback_bike["label"])
+
 
 class JourneyApiTests(unittest.IsolatedAsyncioTestCase):
+    async def test_search_returns_metro_geometry_and_estimated_arrival(self):
+        from backend.main import create_app
+
+        app = create_app(offline=True, clock=lambda: datetime(2026, 12, 17, 10, 0,
+                                                              tzinfo=timezone(timedelta(hours=8))))
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            map_response = await client.get("/api/mrt-map")
+            stations = map_response.json()["mrt_stations"]["features"]
+            by_code = {code: feature for feature in stations
+                       for code in feature["properties"]["codes"].split("、")}
+            with TemporaryDirectory() as folder:
+                root = Path(folder)
+                (root / "bus_routes.geojson").write_text(json.dumps({"features": []}), encoding="utf-8")
+                with patch("backend.main.ROOT", root):
+                    response = await client.post("/api/journey", json={
+                        "origin": by_code["BL01"]["geometry"]["coordinates"],
+                        "destination": by_code["BL02"]["geometry"]["coordinates"],
+                        "available_in_minutes": 7, "origin_label": "頂埔站", "destination_label": "永寧站",
+                    })
+
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["origin_label"], "頂埔站")
+        self.assertEqual(result["destination_label"], "永寧站")
+        self.assertGreater(result["total_seconds"], 240)
+        self.assertTrue(result["geometry"]["features"])
+
     async def test_rejects_coordinates_outside_wgs84(self):
         from backend.main import create_app
 
