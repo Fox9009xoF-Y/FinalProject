@@ -82,6 +82,73 @@ test("擁擠面板切換五條路線的官方 iframe", () => {
   assert.equal(link.href, frame.src);
 });
 
+test("公車路線比對欄位保留到地圖，且捷運列車圖層仍可獨立顯示", () => {
+  const { addMapLayers, pointSourceData, selectVehicleRoute } = require("../frontend/app.js");
+  const properties = { route_name: "307區", RouteName: "307", SubRoute: "307區間車",
+    SubRouteUID: "307A", direction: "1", city: "台北市", heading: 43 };
+  const { features: [vehicle] } = pointSourceData({ features: [{ id: "bus", properties }] }, { vehicle: true });
+  assert.deepEqual(vehicle.properties, { ...properties, id: "bus" });
+  const features = [
+    { properties: { City: "台北市", RouteName: "307", SubRouteUID: "307A", Direction: 0 } },
+    { properties: { City: "台北市", RouteName: "307", SubRouteUID: "307A", Direction: 1 } },
+    { properties: { City: "台北市", RouteName: "307", SubRouteUID: "307B", Direction: 1 } },
+  ];
+  assert.deepEqual(selectVehicleRoute(vehicle.properties, { features }), { features: [features[1]], fallback: false });
+  const layers = [];
+  addMapLayers({ addSource() {}, addLayer: layer => layers.push(layer.id) });
+  assert.ok(layers.indexOf("selected-bus-route") < layers.indexOf("bus_vehicles"));
+  assert.ok(layers.includes("mrt_schedule_trains"));
+});
+
+test("即時來源只有數字路線 ID 時仍以 GeoJSON 的支線代碼和方向選線", () => {
+  const { selectVehicleRoute } = require("../frontend/app.js");
+  const features = [
+    { properties: { City: "台北市", RouteName: "南環幹線", SubRoute: null, Direction: 1 } },
+    { properties: { City: "台北市", RouteName: "南環幹線", SubRoute: "TPE10142", Direction: 0 } },
+    { properties: { City: "台北市", RouteName: "南環幹線", SubRoute: "TPE10142", Direction: 1 } },
+    { properties: { City: "新北市", RouteName: "南環幹線", SubRoute: "NWT10142", Direction: 1 } },
+  ];
+  const vehicle = { RouteName: "南環幹線", route_id: "10142", city: "台北市", direction: "1" };
+  assert.deepEqual(selectVehicleRoute(vehicle, { features }), { features: [features[2]], fallback: false });
+  assert.deepEqual(selectVehicleRoute({ ...vehicle, route_id: "99999" }, { features }), {
+    features: [features[0], features[2]], fallback: false,
+  });
+});
+
+test("依車輛支線與方向選出公車軌跡，方向不符時按路線名稱回退", () => {
+  const { selectVehicleRoute } = require("../frontend/app.js");
+  const routes = { features: [
+    { properties: { City: "台北市", RouteName: "307", SubRoute: "307區間車", Direction: 0 }, geometry: { type: "LineString", coordinates: [] } },
+    { properties: { City: "台北市", RouteName: "307", SubRoute: "307區間車", Direction: 1 }, geometry: { type: "LineString", coordinates: [] } },
+    { properties: { City: "新北市", RouteName: "307", SubRoute: null, Direction: 0 }, geometry: { type: "LineString", coordinates: [] } },
+  ] };
+  const preferred = selectVehicleRoute({ route_name: "307", SubRoute: "307區間車", direction: "1", city: "台北市" }, routes);
+  assert.equal(preferred.fallback, false);
+  assert.deepEqual(preferred.features.map(feature => feature.properties.Direction), [1]);
+  const fallback = selectVehicleRoute({ route_name: "307", SubRoute: "不存在支線", direction: "0", city: "台北市" }, routes);
+  assert.equal(fallback.fallback, true);
+  assert.deepEqual(fallback.features.map(feature => feature.properties.Direction), [0]);
+  const offline = selectVehicleRoute({ route_name: "公車調度中或離線", direction: "0" }, routes);
+  assert.equal(offline.fallback, true);
+  assert.equal(offline.features.length, 0);
+  const noDirection = selectVehicleRoute({ route_name: "307", city: "台北市" }, routes);
+  assert.equal(noDirection.fallback, true);
+  assert.deepEqual(noDirection.features.map(feature => feature.properties.Direction), [0, 1]);
+});
+
+test("公車路線圖層位於點位下方，並只在點擊後載入路線資料", () => {
+  const { addMapLayers } = require("../frontend/app.js");
+  const layers = [];
+  const sources = [];
+  addMapLayers({ addSource: id => sources.push(id), addLayer: layer => layers.push(layer.id) });
+  assert.ok(sources.includes("selected-bus-route"));
+  assert.ok(layers.indexOf("selected-bus-route") < layers.indexOf("bus_stops"));
+  assert.ok(layers.indexOf("selected-bus-route") < layers.indexOf("bus_vehicles"));
+  const app = readFileSync(new URL("../frontend/app.js", import.meta.url), "utf8");
+  assert.match(app, /function loadBusRoutes\(\)/);
+  assert.match(app, /fetch\("\/bus_routes\.geojson"/);
+});
+
 test("點位可獨立開關並同時出現在縮放範圍", () => {
   const { bindPointLayers } = require("../frontend/app.js");
   const ids = ["bus_vehicles", "bus_stops", "youbike"];
@@ -321,6 +388,7 @@ test("看板提供三種底圖及明暗控制，並載入共用模組", () => {
   assert.match(html, /<button id="basemap-theme"/);
   assert.match(app, /import\("\.\/basemap\.mjs"\)/);
   assert.match(backend, /@app\.get\("\/basemap\.mjs"/);
+  assert.match(backend, /@app\.get\("\/bus_routes\.geojson"/);
   assert.match(staticModule, /export function bindBasemapControls/);
 });
 
