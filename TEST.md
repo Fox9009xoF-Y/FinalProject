@@ -1,5 +1,9 @@
 # 測試紀錄
 
+## 捷運實際路線線型（2026-12-17）
+
+使用專案根目錄 `TpeMRTRoutes_TWD97-formatted.json`，來源含 17 個路線片段、4,303 個座標點，CRS 為 EPSG:3826。網站 API 啟動時轉成 EPSG:4326，依 6 條營運路線合併線段並沿用既有線色；有提供實際路線檔時不產生站點串接示意線。新增測試先確認舊 API 的淡水線只有 56 點，未達實際幾何 900 點以上；實作後 `python -m unittest discover -s tests -p test_mrt_map.py -v` 5 項通過。另抽樣 300 點與 pyproj 3.7.2 對照，最大經緯度誤差為 5.4e-10 度。全量 `python -m unittest discover -s tests -p "test_*.py" -v` 72 項及 `node --test tests/*.test.mjs` 41 項通過；圖層順序檢查確認列車圖層在實際路線上層。本機 Edge 畫面截圖可見多色捷運線與列車符號；因本機 HTTP 服務在 CLI 驗證時逾時，該截圖不列為本輪新後端的端到端實機驗收。
+
 ## PR #5 公車高亮與捷運整合（2026-12-17）
 
 - Python 3.12.10、Node.js 24.24.0、FastAPI 0.116.1、Uvicorn 0.35.0。新增案例先重現公車 GeoJSON 路由缺失、地圖未收到支線欄位，以及固定 GPS 缺明示支線時選到同名路線的問題。整合後 `python -m unittest discover -s tests -v` 71 項、`node --test tests/*.test.mjs` 41 項和 `node --check frontend/app.js` 通過。

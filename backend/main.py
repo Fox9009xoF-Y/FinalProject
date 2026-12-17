@@ -134,7 +134,8 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
     station_positions = {}
     metro_stations = {}
     try:
-        mrt_map = build_mrt_map(mrt, ROOT / "捷運資料" / "臺北捷運營運路線車站資料服務_NEW_fixed.csv")
+        mrt_map = build_mrt_map(mrt, ROOT / "捷運資料" / "臺北捷運營運路線車站資料服務_NEW_fixed.csv",
+                                ROOT / "TpeMRTRoutes_TWD97-formatted.json")
         station_positions = {feature["properties"]["name"]: feature["geometry"]["coordinates"]
                              for feature in mrt_map["mrt_stations"]["features"]}
         metro_stations = {

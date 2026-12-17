@@ -1,5 +1,8 @@
 # 實作計畫
 
+- [x] 捷運實際路線圖層。先測 `/api/mrt-map` 回傳的六線幾何、TWD97 轉 WGS84、線色及實際頂點數，再讓後端載入 `TpeMRTRoutes_TWD97-formatted.json`，把同一營運線的片段合併至既有捷運圖層。執行 `python -m unittest discover -s tests -p "test_mrt_map.py" -v`、捷運位置回歸及 Node 地圖測試；實機驗收見 TEST.md。
+  - 站點和出口仍使用原資料；網站 API 改回傳實際路線幾何。列車點位圖層維持在線路上方並沿用各線色票。
+
 - [x] PR #5｜合併公車路線高亮與捷運、GPS 倒數功能。保留即時車輛的路線名稱、支線、方向及城市；固定來源只有數字路線 ID 時，以城市前綴對應路線 GeoJSON 的支線碼，再比對方向。公車圖層關閉、切換回放或改點其他圖徵時清除高亮。重跑全量 Python、Node 與固定資料 API 驗證，結果見 TEST.md。
 
 - [x] 即時公車點選路線高亮。先補支線、方向、路線名稱回退、圖層順序及延遲載入測試，再實作點位欄位保留、首次點擊載入快取與提示。執行 `node --test tests/dashboard.test.mjs tests/basemap.test.mjs`；Python 與瀏覽器實機驗收狀態見 TEST.md。
