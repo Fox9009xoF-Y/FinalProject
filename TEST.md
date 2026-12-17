@@ -938,3 +938,7 @@ Node v24.22.3。新增測試先執行確認路線比對函式與圖層尚不存�
 回歸核對：Node 測試涵蓋左側原有「途中轉乘查詢」與右側捷運／點位圖層控制；全數通過。未修改 `AGENTS.md` 或 `VERIFY.md`。
 
 實機狀態：未能在瀏覽器完成點選與搜尋驗收。嘗試在本機 8015 埠啟動本次版本，Edge 回報 `ERR_CONNECTION_TIMED_OUT`；原有 8000 埠仍由使用中的舊網站佔用，本輪未中斷該服務。請在能連到本機服務的環境重新啟動 `python launch_website.py`，選起點及終點、填抵達起點分鐘數並搜尋；確認頁首明細、地圖高亮，再檢查「途中轉乘查詢」和右側圖層開關。
+
+## 恢復捷運實際路網與即時列車（2026-12-17）
+
+回歸測試先因前端缺少 `/api/mrt-map` 請求宣告而失敗。修復時在看板初始化時恢復單次請求；路網載入後仍以實際 `mrt_routes` 幾何配對捷運列車，只有配對成功的列車才沿軌道折線插值，無路徑／超過吸附距離的列車不輸出站間直線。完整 `node --test` 45 項通過，`python -m unittest discover -s tests -p "test_*.py" -v` 77 項通過；涵蓋捷運路線 API、班表／即時資料及新前端回歸測試。`node --check frontend/app.js`、`python -m py_compile backend/main.py backend/mrt_map.py` 與 `git diff --check` 通過。未做瀏覽器實機畫面驗收，需啟動網站確認路線與列車圖層可見，且列車沿彎曲軌跡而非站間直線移動。

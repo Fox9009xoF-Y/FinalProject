@@ -628,6 +628,7 @@ function startDashboard() {
 
   bindCrowdingEmbed(ui["mrt-crowding-line"], ui["mrt-crowding-frame"], ui["mrt-crowding-link"]);
 
+  const metroMap = getJson("/api/mrt-map");
   const journeyForm = ui["journey-form"];
   const journeyOrigin = journeyForm.elements.origin;
   const journeyDestination = journeyForm.elements.destination;
