@@ -27,7 +27,8 @@ test("dashboard shows revised arrival without a road speed legend or the left tr
   const css = await readFile(new URL("../frontend/style.css", import.meta.url), "utf8");
   assert.match(html, /<h1>雙北轉乘服務網站<\/h1>/);
   assert.doesNotMatch(html, /mrt-schedule-list|mrt-schedule-status|speed-labels/);
-  assert.match(html, /mrt-transfer-form/);
+  assert.match(html, /<summary>轉乘推薦<\/summary>/);
+  assert.doesNotMatch(html, /mrt-transfer-form|查詢捷運轉乘/);
   assert.match(html, /mrt-schedule-toggle/);
   assert.match(css, /height:\s*100dvh/);
   assert.match(css, /\.sidebar\s*\{[^}]*overflow-y:\s*auto/);
