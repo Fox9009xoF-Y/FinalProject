@@ -21,6 +21,18 @@ test("轉乘推薦可選地圖起終點、設定起點抵達時間並在頁首�
   assert.match(app, /journeyPickTarget/);
 });
 
+test("地圖選站時保留公車站與 YouBike 站名稱", () => {
+  const { pointSourceData } = require("../frontend/app.js");
+  const source = pointSourceData({ features: [
+    { id: "taipei:stop", properties: { name: "測試公車站" } },
+    { id: "taipei:bike", properties: { name: "測試 YouBike 站" } },
+  ] });
+  assert.deepEqual(source.features.map(feature => feature.properties), [
+    { id: "taipei:stop", name: "測試公車站" },
+    { id: "taipei:bike", name: "測試 YouBike 站" },
+  ]);
+});
+
 test("dashboard shows revised arrival without a road speed legend or the left train list", async () => {
   const { readFile } = await import("node:fs/promises");
   const html = await readFile(new URL("../frontend/index.html", import.meta.url), "utf8");
