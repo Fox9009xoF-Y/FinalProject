@@ -12,7 +12,7 @@
 
 ## 接上既有功能
 
-- **路網**：依 [ROUTING.md](ROUTING.md) 建置本機路網，執行矩陣腳本時用 `--bike data/youbike-runtime/bike.csv`。仍須準備公車站牌和捷運出口的 `id,lon,lat` CSV。若要重現配對，先凍結一份生成的 `bike.csv`。
+- **路網與步行時間**：依 [ROUTING.md](ROUTING.md) 建置本機 Valhalla 路網。`build_walking_matrix.py` 可把公車站、YouBike 站及每個捷運出口的全站點有向步行秒數存入 SQLite；後端以 `/api/walking-time` 查詢。公車站及 YouBike 的 `id,lon,lat` 輸入須先有真實站點資料；YouBike 可使用 `data/youbike-runtime/bike.csv`。
 - **捷運替代方案**：`mrt_module.py` 的紅級及中斷結果會讀取 `data/youbike-runtime/stations.geojson`，分別在起點與目的地直線 300 公尺內找可借車及可還車的營運站點。兩端都有新鮮資料才回傳 `available`。這是查詢當下的站點狀態，車位可能隨時間改變。
 - **離線重建**：若已有兩市的 `latest.json`，可執行 `python .\youbike_integration.py --from-snapshots`。保留原擷取時間，不會把舊快照標成剛更新。
 - **原擷取工具**：可繼續單獨執行 `python .\youbike_fetcher.py --city Taipei --once --output data/youbike-runtime/Taipei`。
