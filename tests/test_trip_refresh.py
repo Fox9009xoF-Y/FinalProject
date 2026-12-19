@@ -109,3 +109,20 @@ class Traffic(unittest.TestCase):
         times,estimated=train_times(legs,"017",NOW,[],[(0,"捷運 O 往丁",stops)],.5)
         self.assertEqual(times,[50,155,260])
         self.assertTrue(estimated)
+
+    def test_live_verifier_builds_six_stop_request(self):
+        import runpy
+        from unittest.mock import patch
+        from pathlib import Path
+        m=runpy.run_path(str(Path(__file__).with_name("live_trip_check.py")))
+        pts=[(121.5+i*.002,25.) for i in range(7)]
+        stops=[(str(i),p,i*50,50*i,"taipei","0","52") for i,p in enumerate(pts)]
+        snapshot={"bus_vehicles":{"features":[dict(id="taipei:Z",geometry=dict(coordinates=(121.501,25.)),
+                  properties=dict(route_name="1",route_id="52",direction="0"))]}}
+        geometry={"features":[{"properties":{"City":"台北市","RouteName":"1","Direction":"0"},
+                    "geometry":{"type":"LineString","coordinates":pts}}]}
+        with patch.dict(m["sample"].__globals__,{"geometry":lambda:geometry,
+                "services":lambda *args:([],[],[],[(None,"公車 1",stops)])}):
+            request=m["sample"](snapshot)
+        self.assertEqual(len(request.legs),6)
+        self.assertEqual(request.destination,pts[-1])

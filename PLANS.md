@@ -197,3 +197,5 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
   - 共用 /api/trip/recheck 的快照，將同車後續站點作為多個搜尋起點。原路線按班次和步行接續逐段重新計時，配合路況、轉乘明細、跳過、早下車失效及標記。驗證動態轉乘.cmd 另開 8029 的本機驗收站，/verify 從現有快照抽取真實車輛與六站行程，/mobile 顯示 390 × 844 測試畫面。
 
 - [ ] 增補實機前回歸，禁止將同車的下游 ETA 當成另一班快車；捷運站間重算使用站序；途中第一站保留第二站轉乘建議，過站撤銷。
+
+- [ ] 補六站驗收程式整合測試，實際套用 render_routes、驗證最終站名與時間欄位及 API 輸入。
