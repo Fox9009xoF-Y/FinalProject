@@ -93,3 +93,19 @@ class Traffic(unittest.TestCase):
                 located_at=(NOW-timedelta(seconds=seconds)).isoformat(),direction="0",route_id="52"))
             with self.assertRaises(Uncertain):
                 bus_position(self.legs[0],"taipei:X",[v],NOW)
+
+    def test_current_ride_not_reboarded_and_same_stop_access(self):
+        from backend.trip_refresh import compare
+        stops=[("乙",B,0,600,"taipei","0","52"),("丙",C,80,680,"taipei","0","52"),
+               ("丁",D,160,760,"taipei","0","52")]
+        r=compare(self.legs,[600,1800,2400],D,([],[],[],[(None,MODE,stops)]),None)
+        self.assertIsNone(r["alternative"])
+
+    def test_train_boarding_after_station_recalculation(self):
+        from backend.trip_refresh import train_times
+        stops=[("甲",A,0,100),("乙",B,105,205),("丙",C,210,310),("丁",D,310)]
+        legs=[dict(l,mode="捷運 O 往丁") for l in self.legs]
+        legs[0]["board"]=(121.501,25.)
+        times,estimated=train_times(legs,"017",NOW,[],[(0,"捷運 O 往丁",stops)],.5)
+        self.assertEqual(times,[50,155,260])
+        self.assertTrue(estimated)

@@ -67,3 +67,15 @@ for(const mode of ["步行","YouBike"])test(mode+" 不觸發重算",async t=>{
  const s=await setup(t,{seconds:1200,legs:[{mode,name:"丁",point:d,path:[a,d],end:1200}]});
  await s.cycle();assert.equal(s.requests.length,1);
 });
+
+test("第二站下車提示通過第一站不失效，站數更新，過站才撤銷",async t=>{
+ const s=await setup(t);
+ const two={seconds:1500,legs:[first,second,{...last,ride_id:8,mode:"公車 9",depart:1300,end:1500}]};
+ await s.cycle({...result,alternative:two,alight:2});
+ assert.match(s.btn("directions").textContent,/第 2 站/);
+ await s.move(b);
+ assert.equal(s.btn("offer").hidden,false);
+ assert.match(s.btn("directions").textContent,/下一站.*丙/);
+ await s.move([121.525,25]);
+ assert.ok(s.btn("offer").hidden);
+});

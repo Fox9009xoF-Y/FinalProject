@@ -195,3 +195,5 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - [ ] 即時交通異常與轉乘。先測同時重估原線和替代線、錯過班次、同車免候車、多站下車、即時與班表、資料不足、明細與標記、更新與跳過、過站、重複及計時器。使用 test_trip_refresh.py、trip_refresh.test.mjs，再重跑全套、固定真實資料與實機頁面。
 
   - 共用 /api/trip/recheck 的快照，將同車後續站點作為多個搜尋起點。原路線按班次和步行接續逐段重新計時，配合路況、轉乘明細、跳過、早下車失效及標記。驗證動態轉乘.cmd 另開 8029 的本機驗收站，/verify 從現有快照抽取真實車輛與六站行程，/mobile 顯示 390 × 844 測試畫面。
+
+- [ ] 增補實機前回歸，禁止將同車的下游 ETA 當成另一班快車；捷運站間重算使用站序；途中第一站保留第二站轉乘建議，過站撤銷。
