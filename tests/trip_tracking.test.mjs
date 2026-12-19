@@ -103,3 +103,15 @@ test("實際搜尋事件、提示雙線、跳過、再次提示與接受，清�
   assert.equal(count(),0);
   assert.equal(timers.size,0);
 });
+
+test("抵達車站可直接從該站比較，重設剩餘站序後仍鎖定原車",()=>{
+  const locks=new Map();
+  const start=locateRide(route,30,now,[bus("A",121.5)],locks);
+  assert.deepEqual(start.stop,a);
+  assert.equal(start.wait,0);
+  const second=locateRide(route,330,now,[bus("A",121.515)],locks);
+  assert.equal(second.wait,100);
+  const again=locateRide(second.original,10,now,[bus("A",121.516)],locks);
+  assert.equal(again.wait,80);
+  assert.equal(locateRide(second.original,10,now,[bus("B",121.516)],locks),null);
+});
