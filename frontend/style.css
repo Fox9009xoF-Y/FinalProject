@@ -146,3 +146,13 @@ dd { margin: 0; }
 #trip-confirm:hover:not(:disabled) { background:#ffa0d8; }
 #trip-brightness { width:100%; border-color:#ff83c9; color:#ffb4dd; }
 #trip-brightness[aria-pressed="true"] { background:#392237; color:white; }
+
+#trip-saving, .transfer-guide { white-space:pre-line; overflow-wrap:anywhere; line-height:1.6; }
+.transfer-guide { grid-column:1/-1; font-size:.88rem; color:#f5eef4; }
+.transfer-guide b { color:#ffbadd; }
+#trip-offer { min-width:0; }
+#trip-offer button { min-width:0; min-height:44px; }
+@media(max-width:730px) {
+  #trip-offer:not([hidden]) { padding:.6rem; gap:.4rem; }
+  #trip-offer .transfer-guide { font-size:.84rem; }
+}

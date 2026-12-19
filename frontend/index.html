@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>雙北轉乘服務網站</title>
-  <link rel="stylesheet" href="./style.css?v=navigationv1">
-  <script defer src="./app.js?v=navigationv1"></script>
+  <link rel="stylesheet" href="./style.css?v=liveTransfer1">
+  <script defer src="./app.js?v=liveTransfer1"></script>
 </head>
 <body>
   <header class="top">
@@ -27,6 +27,7 @@
         <div id="trip-offer" hidden>
           <strong role="status">偵測到更快路線，是否更換</strong>
           <span id="trip-saving"></span>
+          <div class="transfer-guide"><b>建議轉乘方式</b><div id="trip-directions"></div></div>
           <button id="trip-switch" type="button">更換路線</button>
           <button id="trip-skip" type="button">跳過</button>
         </div>

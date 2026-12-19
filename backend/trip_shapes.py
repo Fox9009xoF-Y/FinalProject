@@ -13,7 +13,7 @@ from .journey import (_decode_polyline6, _best_route_part, _clip_line, _lines, _
 
 
 @lru_cache(maxsize=2048)
-def _road(url, costing, start, end):
+def _route_data(url, costing, start, end):
     endpoint = urlsplit(url)
     if (endpoint.scheme != "http" or endpoint.hostname not in {"localhost", "127.0.0.1", "::1"}
             or endpoint.path not in {"", "/"} or endpoint.username or endpoint.query or endpoint.fragment):
@@ -25,12 +25,22 @@ def _road(url, costing, start, end):
     req = Request(url.rstrip("/") + "/route", data=json.dumps(payload).encode(),
                   headers={"Content-Type": "application/json"})
     with urlopen(req, timeout=8) as response:
-        shape = json.load(response)["trip"]["legs"][0]["shape"]
+        leg = json.load(response)["trip"]["legs"][0]
+        shape = leg["shape"]
     points = _decode_polyline6(shape) if isinstance(shape, str) else shape["coordinates"]
     if (len(points) < 2 or
             distance_m(points[0], start) > 150 or distance_m(points[-1], end) > 150):
         raise ValueError("無法配對道路端點")
-    return points
+    return points, leg.get("summary", {}).get("time")
+
+
+def _road(url, costing, start, end):
+    return _route_data(url, costing, start, end)[0]
+
+
+def bike_seconds(start, end):
+    return _route_data(os.environ.get("VALHALLA_URL", "http://127.0.0.1:8002"),
+                       "bicycle", tuple(start), tuple(end))[1]
 
 
 def road(mode, start, end):
@@ -92,6 +102,9 @@ def render_routes(routes, mrt, buses, router=road):
     for route in routes:
         steps = []
         for ride_id, leg in enumerate(route["legs"]):
+            if leg.get("aboard"):
+                steps.append(leg)
+                continue
             depart = leg.get("departure")
             mode = leg["mode"]
             start, end = leg["path"][0], leg["path"][-1]
@@ -112,7 +125,7 @@ def render_routes(routes, mrt, buses, router=road):
                 details = {key: leg[key] for key in ("walk_seconds", "walk_source", "origin_id", "destination_id")
                            if key in leg}
                 if depart is not None:
-                    details.update(ride_id=ride_id, board=start, depart=depart)
+                    details.update(ride_id=f"transfer:{ride_id}" if route.get("refreshed") else ride_id, board=start, depart=depart)
                     for key in ("city", "direction", "route_id"):
                         if key in leg:
                             details[key] = leg[key]

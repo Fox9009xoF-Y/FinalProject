@@ -29,6 +29,7 @@ from .journey import plan_journey
 from .routing_engine import ARRIVAL_GPS_MAX_AGE, POLL_INTERVAL_SECONDS, TrafficHistory, advise, collection
 from import_mrt_timetable import station_sequences
 from .trip import choices, services
+from .trip_refresh import refresh, Uncertain
 from .trip_shapes import render_routes, road
 from .walking_matrix import WalkingMatrixNotReadyError, WalkingTimeMatrix
 from .trip_walking import WalkingSearch
@@ -47,6 +48,24 @@ class DashboardFiles(StaticFiles):
         if path in {".", "index.html", "app.js", "style.css"}:
             response.headers["Cache-Control"] = "no-cache"
         return response
+
+
+class RefreshLeg(BaseModel):
+    mode: str = Field(max_length=100)
+    name: str = Field(max_length=150)
+    point: tuple[float,float]
+    board: tuple[float,float] | None = None
+    path: list[tuple[float,float]] = Field(default_factory=list,max_length=10000)
+    ride_id: str | int | None = None
+    city: str | None = None
+    direction: str | None = None
+    route_id: str | None = None
+
+
+class RefreshRequest(BaseModel):
+    vehicle: str = Field(min_length=1,max_length=100)
+    destination: tuple[float,float]
+    legs: list[RefreshLeg] = Field(min_length=1,max_length=500)
 
 
 class JourneyRequest(BaseModel):
@@ -299,6 +318,33 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
     @app.get("/api/live")
     async def live():
         return cache.snapshot(clock())
+
+    @app.post("/api/trip/recheck")
+    async def recheck(request: RefreshRequest):
+        now = clock()
+        snapshot = cache.snapshot(now)
+        records = arrival_cache.records(now)
+        steps = [leg.model_dump(exclude_none=True) for leg in request.legs]
+        first = steps[0]
+        speed = None
+        if first["mode"].startswith("公車 "):
+            for k, _, _, _, value in cache.history.gps_intervals(now):
+                if (f"{k[0]}:{k[3]}" == request.vehicle and k[1] == first.get("route_id")
+                        and k[2] == first.get("direction") and (now-k[-1]).total_seconds() <= 90):
+                    speed = value
+
+        def calculate():
+            try:
+                return refresh(steps, request.vehicle, request.destination, snapshot, now, records,
+                               mrt_schedule, station_positions, walking_matrix_path or sparse_path,
+                               mrt_map, load_journey_bus_routes(), speed)
+            except Uncertain as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
+            except (OSError, sqlite3.Error, RuntimeError, ValueError, KeyError, IndexError, TypeError) as exc:
+                LOGGER.warning("車上重算失敗 %s",type(exc).__name__)
+                raise HTTPException(status_code=503, detail="路網或交通資料不完整，暫不建議轉乘") from exc
+
+        return await asyncio.to_thread(calculate)
 
     @app.get("/api/trip")
     async def trip(lon: float = Query(ge=120, le=123), lat: float = Query(ge=24, le=26),
