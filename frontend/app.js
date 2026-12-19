@@ -1185,10 +1185,13 @@ function bindTrip(map, onSelect, vehicles = () => []) {
         if (reached >= 0) { arrive(reached); return; }
       }
       const nowMs = Date.now();
-      for (const {render, arrival} of countdowns) {
-        const seconds = (arrival - nowMs) / 1000;
-        const eta = seconds > 0 ? "（預計 " + minutesAndSeconds(seconds) + "後到站）" : "";
-        render(eta);
+      for (const stop of countdowns) {
+        const remaining = Math.max(0, Math.ceil((stop.arrival - nowMs) / 1000));
+        // 首次顯示實際秒數，之後只在跨過各站的五秒刻度時更新。
+        const seconds = Math.min(stop.displayed ?? remaining, Math.ceil(remaining / 5) * 5);
+        if (stop.displayed === seconds) continue;
+        stop.displayed = seconds;
+        stop.render(seconds > 0 ? "（預計 " + minutesAndSeconds(seconds) + "後到站）" : "");
       }
       element("time").textContent = "剩 " + Math.max(0,Math.ceil((current.seconds - (nowMs-epoch)/1000)/60)) + " 分";
     }
