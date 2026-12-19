@@ -110,3 +110,31 @@ test("左欄可重複收放，保留選點並更新地圖大小",()=>{
  }
  assert.equal(count,2);
 });
+
+test("步行抵達師大綜合大樓即標明搭公車 18，臺北車站下車後步行",async t=>{
+ const s=await setup(t,{seconds:1420,legs:[
+   {mode:"步行",name:"師大綜合大樓",walk_seconds:171,walk_source:"valhalla",point:a,path:[a,a],end:171},
+   {...first,mode:"公車 18",name:"師大"},
+   {...second,mode:"公車 18",name:"臺北車站(開封)"},
+   {mode:"步行",name:"目的地",point:d,path:[c,d],end:1420}
+ ]});
+ const rows=s.btn("steps").children;
+ assert.match(rows[0].textContent,/步行至師大綜合大樓 → 搭乘公車 18.*171 秒/);
+ assert.match(rows[1].textContent,/^\d+:\d+\s+師大$/);
+ assert.match(rows[2].textContent,/^\d+:\d+\s+臺北車站\(開封\)下車 → 步行至目的地$/);
+ assert.match(rows[3].textContent,/抵達目的地$/);
+});
+
+test("直接轉乘標出捷運方向，借還車與終點不虛構下一班",async t=>{
+ const s=await setup(t,{seconds:1250,legs:[
+   {...first,mode:"公車 18",name:"古亭"},
+   {...second,mode:"捷運 G 往松山",ride_id:2,name:"北門"},
+   {mode:"步行",name:"北門站出口",point:c,path:[c,c],end:1000},
+   {...last,mode:"YouBike",name:"市民廣場"}
+ ]});
+ const rows=s.btn("steps").children;
+ assert.match(rows[0].textContent,/古亭下車 → 轉乘捷運 G 往松山/);
+ assert.match(rows[1].textContent,/北門下車 → 步行至北門站出口/);
+ assert.match(rows[2].textContent,/北門站出口 → 租借 YouBike/);
+ assert.match(rows[3].textContent,/市民廣場還車$/);
+});

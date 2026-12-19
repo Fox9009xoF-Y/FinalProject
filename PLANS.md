@@ -204,3 +204,5 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 
 - [x] 2026-12-19 左欄整合。以本次需求取代舊測試中強制出現轉乘推薦、情境及時間軸的 HTML 規格，保留其餘測試及 VERIFY.md。先驗證移除與避免回放清單請求、原轉乘表單式起終點、途中站顯示與跨班次編號、側欄收合重繪。執行 node --test tests/*.test.mjs、python -B -m unittest discover -s tests -v。
   - 使用啟動網站.cmd 或既有網站開新分頁。選起終點、搜尋、切換公車或捷運方案，對照站序，收合再展開側欄，檢查地圖與選點。移除舊版推薦表單及情境、回放控制與目錄請求，保留途中轉乘查詢與後端 API。
+
+- [ ] 導航明細以抵站後的動作標註上下車。先重現師大綜合大樓搭公車 18、臺北車站(開封)下車步行，再測直轉捷運、YouBike 租還及終點。保留途中站、時間、路網來源、站序，跑前後端全套與瀏覽器。
