@@ -741,7 +741,7 @@ function transferText(route,index) {
     const leg=route.legs[i];
     if (leg.mode==="步行") {
       const seconds=leg.walk_seconds ?? leg.end-route.legs[i-1].end;
-      lines.push("步行 "+Math.ceil(seconds/60)+" 分鐘至「"+leg.name+"」");
+      lines.push("步行至「"+leg.name+"」（走 "+minutesAndSeconds(seconds)+"）");
     } else if (leg.mode==="YouBike") {
       lines.push("騎 YouBike 至「"+leg.name+"」還車");
     } else {
@@ -772,6 +772,11 @@ function isViaStop(leg, next) {
   return !!next && leg.ride_id != null && leg.ride_id === next.ride_id &&
     /^(公車|捷運) /.test(leg.mode) && leg.mode === next.mode &&
     leg.direction === next.direction && leg.route_id === next.route_id && leg.city === next.city;
+}
+
+function minutesAndSeconds(seconds) {
+  const total = Math.ceil(seconds);
+  return Math.floor(total / 60) + " 分 " + total % 60 + " 秒";
 }
 
 function stepInstruction(legs, index, via) {
@@ -1138,19 +1143,26 @@ function bindTrip(map, onSelect, vehicles = () => []) {
     const steps = element("steps");
     steps.replaceChildren();
     showEndpoints();
+    const countdowns = [];
     let number = 0;
     for (const [index, leg] of current.legs.entries()) {
       const via = isViaStop(leg, current.legs[index + 1]);
       const row = document.createElement("li");
       const time = new Date(epoch + leg.end * 1000);
-      const source = {matrix:"站間矩陣",valhalla:"即時路網",estimate:"距離估算"}[leg.walk_source];
+      const walking = leg.mode === "步行" && Number.isFinite(leg.walk_seconds) && leg.walk_seconds >= 0;
       const exit = [leg.origin_id,leg.destination_id].filter(id => id?.startsWith("mrt:"))
         .map(id => id.endsWith(":0") ? id.split(":")[1] + " 出口" : id.split(":").slice(1).join(" 出口 ")).join(" → ");
-      const detail = source ? "（" + source + " " + leg.walk_seconds + " 秒" + (exit ? " · " + exit : "") + "）" : "";
+      const notes = [walking ? "走 " + minutesAndSeconds(leg.walk_seconds) : "", exit].filter(Boolean);
+      const detail = notes.length ? "（" + notes.join(" · ") + "）" : "";
       if (via) row.className = "via-stop";
       else row.value = ++number;
-      row.textContent = time.toLocaleTimeString("zh-TW", { hour12:false, hour:"2-digit", minute:"2-digit" }) +
-        "　" + stepInstruction(current.legs, index, via) + detail + (leg.missing ? "（缺路網）" : "");
+      const label = time.toLocaleTimeString("zh-TW", { hour12:false, hour:"2-digit", minute:"2-digit" }) +
+        "　" + stepInstruction(current.legs, index, via) + detail;
+      const warning = leg.missing ? "（缺路網）" : "";
+      row.textContent = label + warning;
+      if (!via && /^(公車|捷運) /.test(leg.mode) && Number.isFinite(leg.end)) {
+        countdowns.push({row, label, warning, arrival: time.getTime()});
+      }
       steps.append(row);
     }
     info.textContent = (routes.length === 1 && current.confirmed ? "已選擇此路線，導航中。" : routes[0].original && routes.length > 1 ? "可續走原路線，或切換至重新推薦的路線。" :
@@ -1167,7 +1179,14 @@ function bindTrip(map, onSelect, vehicles = () => []) {
         const reached = observedArrival(current,(now-epoch)/1000,now,vehicles,locks);
         if (reached >= 0) { arrive(reached); return; }
       }
-      element("time").textContent = "剩 " + Math.max(0,Math.ceil((current.seconds - (Date.now()-epoch)/1000)/60)) + " 分";
+      const nowMs = Date.now();
+      for (const {row, label, warning, arrival} of countdowns) {
+        const seconds = (arrival - nowMs) / 1000;
+        const eta = seconds > 0 ? "（預計 " + minutesAndSeconds(seconds) + "後到站）" : "";
+        const text = label + eta + warning;
+        if (row.textContent !== text) row.textContent = text;
+      }
+      element("time").textContent = "剩 " + Math.max(0,Math.ceil((current.seconds - (nowMs-epoch)/1000)/60)) + " 分";
     }
     clearInterval(timer);
     timer = setInterval(update, 1000);
