@@ -64,3 +64,11 @@ class Choices(unittest.TestCase):
         data = {"trip":{"legs":[{"shape":encoded}]}}
         with patch("backend.trip_shapes.urlopen", return_value=io.BytesIO(json.dumps(data).encode())):
             self.assertEqual(_road("http://127.0.0.1:8002","pedestrian",tuple(points[0]),tuple(points[-1])),points)
+
+    def test_same_track_different_terminals_do_not_fill_two_slots(self):
+        from backend.trip import choices
+        rides = [(200, "捷運 O 往蘆洲", [("甲", A, 200, 500), ("丙", C, 500)]),
+                 (320, "捷運 O 往迴龍", [("甲", A, 320, 600), ("丙", C, 600)]),
+                 (400, "捷運 G 往松山", [("甲", A, 400, 700), ("丙", C, 700)])]
+        options = choices(A, C, [], [("甲", A)], [], rides)
+        self.assertEqual([r["seconds"] for r in options[:2]], [500, 700])

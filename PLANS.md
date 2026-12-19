@@ -162,3 +162,5 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - [ ] 1219 路線整合驗收。先以 test_trip_choices.py 與 trip_choices.test.mjs 測晚發快車、長秒數、遠站、三方案、路網缺漏與抵達切換，再整合搜尋、圖層、站序及兩個查詢介面。重跑全套與瀏覽器驗證，保留 VERIFY.md。
 
 - [ ] 補驗分段軌跡正反向接合、無連接不畫線及本機 Valhalla Polyline6 回應。手機圖例收合與切換列入瀏覽器檢查。
+
+- [ ] 佳和公園到中正紀念堂的固定資料出現兩組沿相同橘線搭乘的候選。補測同線不同列車終點的去重與替代路線。
