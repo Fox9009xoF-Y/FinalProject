@@ -187,3 +187,5 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 
 - [x] 追加驗證停靠站能立即轉乘、剩餘行程重新編號後車號仍有效、計時以按下搜尋為起點。
   - 計時從按搜尋開始。依每一份行程記錄站序，鎖定的車號跨重算保留。站間路段的裁切起點不視為站牌。依上節啟動，重跑全套 Python、Node、雙北快照及 ready_in 整合測試。
+
+- [ ] 導航進度與亮度。先測手動與自動抵達送出的起終點、保留已走軌跡、選擇後單一路線、不同班次與過期排除、明暗反轉及重設。執行 node --test tests/trip_navigation.test.mjs，再跑全部 Python 與 Node 測試。
