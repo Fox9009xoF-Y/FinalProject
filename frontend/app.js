@@ -499,13 +499,14 @@ function addMapLayers(map) {
     layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": ["get", "color"], "line-width": 4 },
   });
+  map.addLayer({ id: "journey-gaps", type: "circle", source: "journey-route",
+    filter: ["==", "$type", "Point"], paint: {"circle-color":"#ff68bd","circle-radius":5} });
   map.addLayer({ id: "journey-route-casing", type: "line", source: "journey-route",
     layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": "#101820", "line-width": 10, "line-opacity": 0.9 } });
   map.addLayer({ id: "journey-route", type: "line", source: "journey-route",
     layout: { "line-cap": "round", "line-join": "round" },
-    paint: { "line-color": ["match", ["get", "mode"], "mrt", "#ff62d5", "bus", "#fff176",
-      "bike", "#68f5ae", "#7de7ff"], "line-width": 6, "line-opacity": 0.96 } });
+    paint: { "line-color": "#ff68bd", "line-width": 6, "line-opacity": 0.96 } });
   map.addLayer({
     id: "mrt_exits", type: "circle", source: "mrt_exits",
     paint: { "circle-color": "#d5adff", "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 1, 11, 1.6, 16, 5],
@@ -592,34 +593,95 @@ function formatJourneyDuration(seconds) {
   return `${Math.floor(minutes / 60)} 小時 ${minutes % 60} 分鐘`;
 }
 
+function remainingOptions(route, fresh) {
+  const [reached, ...tail] = route.legs;
+  if (!tail.length) return [];
+  const legs = tail.map(l => ({ ...l, end: l.end - reached.end }));
+  const old = { legs, seconds: legs.at(-1).end, original: true, missing: legs.filter(l => l.missing).length };
+  const key = r => JSON.stringify(r.legs.map(l => [l.mode.split(" 往")[0], l.name, l.point, l.path]));
+  const next = fresh[0];
+  if (!next) return [old];
+  if (key(old) === key(next)) return [next];
+  return [old, next];
+}
+
 function bindTrip(map, onSelect) {
   const element = id => document.getElementById("trip-" + id);
   const picks = [element("start"), element("end")];
   const search = element("search"), clear = element("clear"), info = element("info");
-  const points = [null, null];
-  let picking = null, revision = 0, timer;
+  const arrived = element("arrived"), list = element("options");
+  const points = [null, null], markers = [];
+  const colors = ["#ff68bd", "#65e1ff", "#ffda78"];
+  let picking = null, revision = 0, timer, routes = [], active = 0, epoch, busy = false;
   map.addSource("journey", { type: "geojson", data: EMPTY });
+  map.addLayer({ id: "trip-dim", type: "background", paint: {
+    "background-color": "#050914", "background-opacity": 0 } });
   const line = { type: "line", source: "journey", filter: ["==", "$type", "LineString"],
     layout: { "line-cap": "round", "line-join": "round" } };
-  map.addLayer({ ...line, id: "journey-border", paint: { "line-color": "#10252c", "line-width": 9 } });
-  map.addLayer({ ...line, id: "journey-line", paint: { "line-color": ["get", "color"], "line-width": 5 } });
+  const priority = ["get", "selected"];
+  map.addLayer({ ...line, id: "journey-border", paint: { "line-color": "#14112b", "line-width": 10 } });
+  map.addLayer({ ...line, id: "journey-line", layout: { ...line.layout, "line-sort-key": priority },
+    paint: { "line-color": ["get", "color"], "line-width": ["case", ["==", priority, 1], 6, 4] } });
   map.addLayer({ id: "journey-stops", source: "journey", type: "circle",
-    filter: ["==", "$type", "Point"], paint: { "circle-color": "#fff", "circle-radius": 8,
-      "circle-stroke-color": "#153647", "circle-stroke-width": 3 } });
+    filter: ["==", "$type", "Point"], paint: { "circle-color": "#fff", "circle-radius": ["get", "radius"],
+      "circle-stroke-color": "#341633", "circle-stroke-width": 2 } });
 
-  function draw(legs = []) {
-    const features = legs.map(({ mode, path }) => ({
-      type: "Feature", geometry: { type: "LineString", coordinates: path },
-      properties: { color: mode === "步行" ? "#c4d3de" : mode === "YouBike" ? "#55edaf" :
-        mode.startsWith("公車") ? "#ffbe54" : "#54bcff" },
-    }));
-    for (const coordinates of [...points.filter(Boolean), ...legs.map(leg => leg.path.at(-1))]) {
-      features.push({ type: "Feature", geometry: { type: "Point", coordinates }, properties: {} });
-    }
-    map.getSource("journey").setData({ type: "FeatureCollection", features });
-    for (const id of ["journey-border", "journey-line", "journey-stops"]) map.moveLayer(id);
+  const toggle = element("layers"), legend = document.getElementById("map-legend");
+  function expand(open) {
+    legend.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.textContent = open ? "收合" : "圖層";
   }
-
+  toggle.onclick = () => expand(legend.hidden);
+  function shade(show) {
+    toggle.hidden = !show;
+    expand(!show);
+    map.setPaintProperty?.("trip-dim", "background-opacity", show ? 0.42 : 0);
+  }
+  const minutes = r => Math.ceil(r.seconds / 60) + " 分";
+  const code = i => String.fromCharCode(65 + i);
+  function draw(fit = false) {
+    markers.splice(0).forEach(m => m.remove());
+    const features = [], bounds = [];
+    shade(routes.length > 0);
+    function dot(coordinates, radius) {
+      features.push({ type: "Feature", geometry: { type: "Point", coordinates }, properties: {radius} });
+      bounds.push(coordinates);
+    }
+    points.filter(Boolean).forEach(p => dot(p, 7));
+    let alt = 1;
+    routes.forEach((route, i) => {
+      const selected = Number(i === active), color = colors[selected ? 0 : alt++];
+      const trail = [];
+      for (const leg of route.legs) {
+        if (leg.path.length >= 2) {
+          features.push({type:"Feature", geometry:{type:"LineString", coordinates:leg.path}, properties:{selected, color}});
+          trail.push(...leg.path);
+          bounds.push(...leg.path);
+        }
+        if (selected) dot(leg.point, 4);
+      }
+      const badge = document.createElement("button");
+      badge.type = "button";
+      badge.className = "trip-badge";
+      badge.style.setProperty("--route-color", color);
+      badge.textContent = code(i) + " · " + minutes(route);
+      badge.onclick = e => { e.stopPropagation(); if (!busy) choose(i); };
+      const anchor = trail.length ? trail[Math.floor(trail.length * (i + 1) / (routes.length + 1))] : route.legs[0].point;
+      const marker = new window.maplibregl.Marker({element:badge, offset:[0, (i - 1) * 32]})
+        .setLngLat(anchor).addTo(map);
+      markers.push(marker);
+    });
+    map.getSource("journey").setData({ type: "FeatureCollection", features });
+    for (const id of ["trip-dim", "journey-border", "journey-line", "journey-stops"]) map.moveLayer(id);
+    if (fit && bounds.length) {
+      const box = new window.maplibregl.LngLatBounds();
+      bounds.forEach(p => box.extend(p));
+      const { clientWidth:w, clientHeight:h } = map.getContainer();
+      map.fitBounds(box, { maxZoom: 17, duration: 350, padding: {
+        top: Math.min(100,h*.28), bottom: Math.min(65,h*.19), left: 42, right: w < 600 ? 89 : 95 } });
+    }
+  }
   function select(index) {
     picking = index;
     picks.forEach((button, i) => {
@@ -628,77 +690,109 @@ function bindTrip(map, onSelect) {
       button.textContent = (points[i] ? "✓ " : "選") + (i ? "終點" : "起點");
     });
     map.getCanvas().style.cursor = index === null ? "" : "crosshair";
-    search.disabled = points.includes(null) || index !== null;
+    search.disabled = points.includes(null) || index !== null || busy;
     clear.disabled = !points.some(Boolean) && index === null;
     info.textContent = index === null ? (search.disabled ? "在地圖上選取起點與終點" : "按搜尋，以現在時間出發") :
       "請點選地圖上的" + (index ? "終點" : "起點");
   }
-
   function reset() {
     revision++;
+    busy = false;
+    routes = [];
     clearInterval(timer);
+    list.replaceChildren();
     element("banner").hidden = true;
     element("steps").replaceChildren();
     map.resize();
     draw();
   }
-
+  function choose(i, fit = false) {
+    active = i;
+    const current = routes[i];
+    list.replaceChildren();
+    let alt = 1;
+    routes.forEach((r, j) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.setAttribute("aria-pressed", String(i === j));
+      button.style.setProperty("--route-color", colors[i === j ? 0 : alt++]);
+      const modes = [...new Set(r.legs.map(l => l.mode).filter(m => m !== "步行"))];
+      const title = r.original ? "原路線" : routes[0].original ? "重新推薦" : j ? "替代路線" : "最快";
+      const heading = document.createElement("strong");
+      heading.textContent = code(j) + "　" + title + " · " + minutes(r);
+      button.append(heading, document.createTextNode(modes.join(" → ") || "全程步行"));
+      button.onclick = () => { if (!busy) choose(j); };
+      list.append(button);
+    });
+    const steps = element("steps");
+    steps.replaceChildren();
+    for (const leg of current.legs) {
+      const row = document.createElement("li");
+      const time = new Date(epoch + leg.end * 1000);
+      row.textContent = time.toLocaleTimeString("zh-TW", { hour12:false, hour:"2-digit", minute:"2-digit" }) +
+        "　" + leg.mode + " → " + leg.name + (leg.missing ? "（缺路網）" : "");
+      steps.append(row);
+    }
+    info.textContent = (routes[0].original && routes.length > 1 ? "可續走原路線，或切換至重新推薦的路線。" :
+      "可選 " + routes.length + " 條路線，時間為估算。") +
+      (current.missing ? "有 " + current.missing + " 段缺少路網，僅標站點。" : "");
+    element("banner").hidden = false;
+    arrived.disabled = busy;
+    element("next").textContent = "下一站 → " + current.legs[0].name;
+    function update() {
+      element("time").textContent = "剩 " + Math.max(0,Math.ceil((current.seconds - (Date.now()-epoch)/1000)/60)) + " 分";
+    }
+    clearInterval(timer);
+    timer = setInterval(update, 1000);
+    update();
+    map.resize();
+    draw(fit);
+  }
+  async function run(previous = null) {
+    const request = ++revision;
+    busy = search.disabled = arrived.disabled = true;
+    epoch = Date.now();
+    info.textContent = previous ? "已抵達，正在重新計算…" : "正在比較各種路線…";
+    const query = new URLSearchParams({lon:points[0][0], lat:points[0][1], to_lon:points[1][0],
+      to_lat:points[1][1], departure:new Date(epoch).toISOString()});
+    try {
+      const trip = await getJson("/api/trip?" + query);
+      if (revision !== request) return;
+      routes = previous ? remainingOptions(previous, trip.options) : trip.options;
+      choose(0,true);
+    } catch (error) {
+      if (revision !== request) return;
+      if (previous) choose(0,true);
+      info.textContent = (previous ? "已保留原路線。重算失敗，" : "") + error.message;
+    } finally {
+      if (revision === request) busy = arrived.disabled = search.disabled = false;
+    }
+  }
   picks.forEach((button, index) => button.onclick = () => {
     onSelect();
     reset();
     select(picking === index ? null : index);
   });
-  clear.onclick = () => {
-    points.fill(null);
+  clear.onclick = () => { points.fill(null); reset(); select(null); };
+  search.onclick = () => { onSelect(); reset(); run(); };
+  arrived.onclick = () => {
+    if (busy || !routes.length) return;
+    const previous = routes[active];
+    points[0] = previous.legs[0].point;
     reset();
     select(null);
+    routes = remainingOptions(previous, []);
+    if (!routes.length) {
+      info.textContent = "已抵達目的地。";
+      search.disabled = true;
+      draw();
+      return;
+    }
+    epoch = Date.now();
+    choose(0);
+    run(previous);
   };
   select(null);
-
-  search.onclick = async () => {
-    const departure = new Date();
-    reset();
-    const request = revision;
-    search.disabled = true;
-    info.textContent = "計算最快路線中…";
-    const query = new URLSearchParams({ lon: points[0][0], lat: points[0][1],
-      to_lon: points[1][0], to_lat: points[1][1], departure: departure.toISOString() });
-    try {
-      const trip = await getJson("/api/trip?" + query);
-      if (request !== revision) return;
-      const { legs, counts } = trip;
-      info.textContent = `起點候選 · 公車 ${counts.bus} ｜ 捷運 ${counts.metro} ｜ YouBike ${counts.bike}。路線為示意，步行與騎乘按距離估算。`;
-      for (const leg of legs) {
-        const row = document.createElement("li");
-        const time = new Date(departure.getTime() + leg.end * 1000);
-        row.textContent = time.toLocaleTimeString("zh-TW", { hour12: false, hour: "2-digit", minute: "2-digit" }) +
-          "　" + leg.mode + " → " + leg.name;
-        element("steps").append(row);
-      }
-      function update() {
-        const elapsed = (Date.now() - departure.getTime()) / 1000;
-        const next = legs.find(leg => leg.end > elapsed);
-        element("time").textContent = next ? "剩 " + Math.ceil((trip.seconds - elapsed) / 60) + " 分" : "預計已抵達";
-        element("next").textContent = next ? "下一站 → " + next.name : "目的地";
-        if (!next) clearInterval(timer);
-      }
-      timer = setInterval(update, 1000);
-      update();
-      element("banner").hidden = false;
-      map.resize();
-      draw(legs);
-      const bounds = new window.maplibregl.LngLatBounds();
-      for (const leg of legs) for (const point of leg.path) bounds.extend(point);
-      const width = map.getContainer().clientWidth;
-      const height = map.getContainer().clientHeight;
-      map.fitBounds(bounds, { maxZoom: 17, duration: 400, padding: {
-        top: Math.min(90, height * .3), bottom: 30, left: 28, right: Math.min(245, width * .52) } });
-    } catch (error) {
-      if (request === revision) info.textContent = error.message;
-    } finally {
-      if (request === revision) search.disabled = false;
-    }
-  };
   const pick = event => {
     if (picking === null) return false;
     points[picking] = event.lngLat.toArray();
@@ -707,6 +801,10 @@ function bindTrip(map, onSelect) {
     return true;
   };
   pick.cancel = () => { reset(); select(null); };
+  pick.legacy = show => {
+    shade(show);
+    if (show) for (const id of ["journey-route-casing","journey-route","journey-gaps"]) map.moveLayer(id);
+  };
   return pick;
 }
 
@@ -791,7 +889,8 @@ function startDashboard() {
       list.append(item);
     }
     summary.append(list);
-    ui["journey-result"].textContent = "行程路線已標示於地圖；速度估算路段已註明。";
+    ui["journey-result"].textContent = journey.missing ? "有 " + journey.missing + " 段缺少路網，僅標示端點。" : "行程已標示，時間為估算。";
+    pickTrip?.legacy(true);
     state.journeyRoute = journey.geometry || EMPTY;
     paintMap();
     if (state.mapReady && window.turf && state.journeyRoute.features.length) {
@@ -804,6 +903,7 @@ function startDashboard() {
       ui["journey-result"].textContent = "請先在地圖選擇起點與終點。";
       return;
     }
+    pickTrip?.cancel();
     journeyForm.setAttribute("aria-busy", "true");
     ui["journey-result"].textContent = "正在搜尋捷運、公車與 YouBike 行程…";
     try {

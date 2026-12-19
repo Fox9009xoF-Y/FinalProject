@@ -159,8 +159,12 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 
 - [x] 1219 整合。保留步行矩陣及捷運路網，以最快路線為首，收合轉乘推薦。node --test tests/transition.test.mjs 先因順序錯誤失敗，再整合兩組互斥選點與 API。使用既有依賴，執行 python -m unittest discover -s tests -v 與 node --test tests/*.test.mjs，再以 Chrome 離線模式操作兩種搜尋。無額外編譯。
 
-- [ ] 1219 路線整合驗收。先以 test_trip_choices.py 與 trip_choices.test.mjs 測晚發快車、長秒數、遠站、三方案、路網缺漏與抵達切換，再整合搜尋、圖層、站序及兩個查詢介面。重跑全套與瀏覽器驗證，保留 VERIFY.md。
+- [x] 1219 路線整合驗收。先以 test_trip_choices.py 與 trip_choices.test.mjs 測晚發快車、長秒數、遠站、三方案、路網缺漏與抵達切換，再整合搜尋、圖層、站序及兩個查詢介面。重跑全套與瀏覽器驗證，保留 VERIFY.md。
 
-- [ ] 補驗分段軌跡正反向接合、無連接不畫線及本機 Valhalla Polyline6 回應。手機圖例收合與切換列入瀏覽器檢查。
+- [x] 補驗分段軌跡正反向接合、無連接不畫線及本機 Valhalla Polyline6 回應。手機圖例收合與切換列入瀏覽器檢查。
 
-- [ ] 佳和公園到中正紀念堂的固定資料出現兩組沿相同橘線搭乘的候選。補測同線不同列車終點的去重與替代路線。
+- [x] 佳和公園到中正紀念堂的固定資料出現兩組沿相同橘線搭乘的候選。補測同線不同列車終點的去重與替代路線。
+
+- 本版以可用班次最早抵達為目標，保留 500 公尺站間轉乘範圍，移除起點站名額與同線只看首班的篩選。比較排除個別路線的解，最多一個方案含單車，最多三個不同方案。依實際站序切分，已抵達按鈕保留剩餘行程並重算。粉紅代表選定路線。
+- 直接執行啟動網站.cmd，無前端建置。路網需依 ROUTING.md 建置本機 Valhalla，預設 http://127.0.0.1:8002。未備妥時保留時間估算、顯示缺路網，不繪製替代直線。以現有測試環境設定 PYTHONPATH 含 C:\workspace\trip-deps，執行 python -m unittest discover -s tests -v 和 node --test tests/*.test.mjs。
+- [ ] 實際街道驗收待補。缺少 OSM PBF、Docker、Valhalla 與步行矩陣資料檔。另見 TEST.md 的逐條驗證。

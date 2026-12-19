@@ -27,7 +27,8 @@ from .mrt_openfun import (
 from .journey import plan_journey
 from .routing_engine import ARRIVAL_GPS_MAX_AGE, POLL_INTERVAL_SECONDS, TrafficHistory, advise, collection
 from import_mrt_timetable import station_sequences
-from .trip import plan, services
+from .trip import choices, services
+from .trip_shapes import render_routes, road
 from .walking_matrix import WalkingMatrixNotReadyError, WalkingTimeMatrix
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -307,7 +308,10 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
 
         def search():
             inputs = services(snapshot, mrt_schedule, station_positions, now)
-            return {**plan((lon, lat), (to_lon, to_lat), *inputs), "departure": now.isoformat()}
+            routes = choices((lon, lat), (to_lon, to_lat), *inputs)
+            use_bus = any(leg["mode"].startswith("公車 ") for route in routes for leg in route["legs"])
+            render_routes(routes, mrt_map, load_journey_bus_routes() if use_bus else {})
+            return {**routes[0], "options": routes, "departure": now.isoformat()}
 
         return await asyncio.to_thread(search)
 
@@ -394,7 +398,7 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
             available_in_minutes=request.available_in_minutes, now=now, mrt_map=mrt_map,
             station_sequences=journey_sequences, segment_times=journey_segment_times,
             bus_stops=snapshot["bus_stops"], bike_stations=snapshot["youbike"],
-            bus_routes=load_journey_bus_routes(), bike_router=route_bike_on_local_roads,
+            bus_routes=load_journey_bus_routes(), bike_router=route_bike_on_local_roads, walk_router=road,
         )
         return {**result, "origin_label": request.origin_label, "destination_label": request.destination_label}
 

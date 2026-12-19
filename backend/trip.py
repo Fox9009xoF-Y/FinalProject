@@ -42,7 +42,7 @@ def services(snapshot, schedule, positions, now):
             eta = row.get("adjusted_eta_seconds", row["eta_seconds"])
             departure = ceil(eta - age) if eta is not None else None
             routes[key].append((row["sequence"], props["name"], point, departure, row["route_name"]))
-    for route in routes.values():
+    for (city, _, direction), route in routes.items():
         route.sort(key=lambda item: item[0])
         # 各站倒數可能分屬不同車輛，僅用上車站的倒數，沿站序推算行車時間。
         stops = []
@@ -50,7 +50,7 @@ def services(snapshot, schedule, positions, now):
         for _, name, point, departure, label in route:
             if stops:
                 offset += 15 + ceil(metres(stops[-1][1], point) * 1.2 / 6)
-            stops.append((name, point, offset, departure))
+            stops.append((name, point, offset, departure, city, direction))
         rides.append((None, "公車 " + label, stops))
 
     for feature in snapshot["youbike"]["features"]:
@@ -89,20 +89,23 @@ def leg(mode, name, path, end):
     return {"mode": mode, "name": name, "path": path, "end": end}
 
 
-def plan(start, end, buses, metro, bikes, rides):
-    # 下車後才能展開其他站點，避免連續步行繞過起點名額。
+def route_family(mode):
+    return mode.partition(" 往")[0] if mode.startswith("捷運 ") else mode
+
+
+def plan(start, end, buses, metro, bikes, rides, *, excluded=frozenset(), require_ride=False):
     start, end = tuple(start), tuple(end)
-    rentals = [(name, point) for name, point, rent, _ in bikes if rent]
+    rentals = [] if "YouBike" in excluded else [(name, point) for name, point, rent, _ in bikes if rent]
     returns = [(name, point) for name, point, _, slots in bikes if slots]
-    candidates = {"bus": nearest(buses, start, 10), "metro": nearest(metro, start, 1),
-                  "bike": sorted(rentals, key=lambda item: metres(start, item[1]))[:3]}
+    candidates = {"bus": buses, "metro": metro, "bike": rentals}
     nearby = defaultdict(set)
-    for kind, points in (("bus", buses), ("metro", metro), ("bike", rentals)):
-        for name, point in points:
-            nearby[cell(point)].add((kind, name, point))
+    for name, point in rentals:
+        nearby[cell(point)].add(("bike", name, point))
 
     boarding = defaultdict(list)
     for departure, mode, stops in rides:
+        if route_family(mode) in excluded:
+            continue
         rail = mode.startswith("捷運")
         for index in range(len(stops) - 1):
             name, point, time = stops[index][:3]
@@ -115,7 +118,7 @@ def plan(start, end, buses, metro, bikes, rides):
         nearby[cell(key[2])].add(key)
         options.sort(key=lambda row: row[0])
 
-    best = walk(start, end)
+    best = float("inf") if require_ride else walk(start, end)
     result = [leg("步行", "目的地", [start, end], best)]
     queue, times, serial = [], {}, count()
 
@@ -130,17 +133,11 @@ def plan(start, end, buses, metro, bikes, rides):
             arrival += 150
         offer((kind, name, point), arrival, path + [leg("步行", name, [here, point], arrival)])
 
-    # 同站名的對向站牌共用一個名額，分別計算步行時間。
-    selected = dict(candidates["bus"])
-    for name, point in buses:
-        anchor = selected.get(name.strip())
-        if anchor is not None and metres(anchor, point) <= 250:
-            approach("bus", name, point, start, 0, [])
-    for kind, points in candidates.items():
-        if kind == "bus":
-            continue
-        for name, point in points:
-            approach(kind, name, point, start, 0, [])
+    # 起點不設名額。只略過無可搭班次的站牌。
+    for kind, name, point in boarding:
+        approach(kind, name, point, start, 0, [])
+    for name, point in rentals:
+        approach("bike", name, point, start, 0, [])
 
     bike_starts = []
     while queue:
@@ -173,17 +170,13 @@ def plan(start, end, buses, metro, bikes, rides):
                 if arrival < times.get(("off", "", dest), best):
                     offer(("off", "", dest), arrival, path + [leg("YouBike", target, [point, dest], arrival)])
         else:
-            taken = set()
             for departure, mode, index, stops in boarding[key]:
                 if departure >= best:
                     break
                 if departure < at:
                     continue
-                if kind == "metro":
-                    if mode in taken:
-                        continue
-                    taken.add(mode)
                 coords = [point]
+                via = []
                 for k in range(index + 1, len(stops)):
                     target, dest, arrival = stops[k][:3]
                     if kind == "metro":
@@ -193,8 +186,52 @@ def plan(start, end, buses, metro, bikes, rides):
                     if arrival >= best:
                         break
                     coords.append(dest)
+                    via.append((target, dest, arrival))
                     if arrival < times.get(("off", "", dest), best):
                         ride = leg(mode, target, coords.copy(), arrival)
                         ride["departure"] = departure
+                        ride["via"] = via.copy()
+                        if kind == "bus" and len(stops[index]) >= 6:
+                            ride["city"], ride["direction"] = stops[index][4:6]
                         offer(("off", "", dest), arrival, path + [ride])
+    if best == float("inf"):
+        return None
     return {"seconds": best, "legs": result, "counts": {k: len(v) for k, v in candidates.items()}}
+
+
+def choices(start, end, buses, metro, bikes, rides):
+    """先保留不限運具的最早抵達解，再搜尋不騎車、避開已選線路的替代解。"""
+    inputs = (start, end, buses, metro, bikes, rides)
+    fastest = plan(*inputs)
+    def signature(route):
+        return tuple(route_family(row["mode"]) for row in route["legs"] if row["mode"] != "步行")
+
+    results = {signature(fastest): fastest}
+    queue, serial, tried = [], count(), set()
+
+    def explore(excluded):
+        if excluded in tried:
+            return
+        tried.add(excluded)
+        route = plan(*inputs, excluded=excluded, require_ride=True)
+        if route:
+            heappush(queue, (route["seconds"], next(serial), excluded, route))
+
+    # 每次換掉其中一條線，再按實際抵達順序比較所有分支。
+    explore(frozenset({"YouBike"}))
+    while queue and len(results) < 3:
+        _, _, excluded, candidate = heappop(queue)
+        key = signature(candidate)
+        results.setdefault(key, candidate)
+        if len(results) < 3:
+            for mode in dict.fromkeys(key):
+                explore(excluded | {mode})
+    if len(results) < 3 and () not in results:
+        walking = walk(start, end)
+        results[()] = {"seconds": walking, "legs": [leg("步行", "目的地", [start, end], walking)],
+                       "counts": fastest["counts"]}
+    if len(results) < 3 and bikes and not any("YouBike" in k for k in results):
+        rental = plan(start, end, [], [], bikes, [], require_ride=True)
+        if rental:
+            results[signature(rental)] = rental
+    return sorted(results.values(), key=lambda option: option["seconds"])

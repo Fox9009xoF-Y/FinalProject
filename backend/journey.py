@@ -157,7 +157,7 @@ def _add_bus_edges(nodes, graph, bus_routes):
             if meters < 5:
                 continue
             eta = arrival.get("eta_seconds")
-            live_wait = (float(eta) if isinstance(eta, (int, float)) and 0 <= eta <= 1800 else None)
+            live_wait = (float(eta) if isinstance(eta, (int, float)) and 0 <= eta else None)
             _add_edge(graph, first["id"], following["id"], mode="bus", seconds=meters / BUS_METERS_PER_SECOND,
                       label=f"公車 {name}｜方向 {direction}",
                       geometry={"type": "LineString", "coordinates": _clip_line(path, first["coordinates"], following["coordinates"])},
@@ -166,6 +166,7 @@ def _add_bus_edges(nodes, graph, bus_routes):
 
 
 def _add_metro_edges(nodes, graph, mrt_map, station_sequences, segment_times):
+    from .trip_shapes import transit_shape
     by_code = {}
     station_nodes = {}
     route_lines = {feature.get("id"): _lines(feature.get("geometry"))
@@ -198,13 +199,12 @@ def _add_metro_edges(nodes, graph, mrt_map, station_sequences, segment_times):
                 forward_seconds = meters / MRT_METERS_PER_SECOND
             if reverse_seconds is None:
                 reverse_seconds = meters / MRT_METERS_PER_SECOND
-            path = _best_route_part(route_lines.get(line, []), first["coordinates"], following["coordinates"])
-            route_found = path is not None
+            path = transit_shape(route_lines.get(line, []), first["coordinates"], following["coordinates"], 350)
+            route_found = bool(path)
             label = f"捷運 {line}｜{first['name']} 至 {following['name']}"
             for source, target, seconds, estimated in ((first, following, forward_seconds, estimated_forward),
                                                         (following, first, reverse_seconds, estimated_reverse)):
-                coords = (_clip_line(path, source["coordinates"], target["coordinates"]) if route_found
-                          else [source["coordinates"], target["coordinates"]])
+                coords = path if source is first else path[::-1]
                 _add_edge(graph, source["id"], target["id"], mode="mrt", seconds=float(seconds), label=label,
                           geometry={"type": "LineString", "coordinates": coords},
                           estimated=estimated or not route_found,
@@ -371,7 +371,7 @@ def _decode_polyline6(encoded):
 
 
 def plan_journey(origin, destination, *, available_in_minutes, now, mrt_map, station_sequences,
-                 segment_times, bus_stops, bike_stations, bus_routes, bike_router=None):
+                 segment_times, bus_stops, bike_stations, bus_routes, bike_router=None, walk_router=None):
     """回傳含各段時間及地圖幾何的估算行程。"""
     nodes = {
         "origin": {"id": "origin", "mode": "endpoint", "coordinates": list(origin), "name": "起點"},
@@ -401,9 +401,15 @@ def plan_journey(origin, destination, *, available_in_minutes, now, mrt_map, sta
     if result is None:
         return {"status": "no_route", "message": "附近沒有可連接的捷運、公車或 YouBike 路線"}
     total_seconds, edges = result
-    steps, features = [], []
+    steps, features, missing = [], [], 0
     for edge, transfer, boarding, boarding_label in edges:
         geometry = edge["geometry"]
+        a, b = nodes[edge["from"]]["coordinates"], nodes[edge["to"]]["coordinates"]
+        if edge["mode"] == "walk":
+            coords = walk_router("步行", a, b) if walk_router and a != b else []
+            geometry = {"type": "LineString", "coordinates": coords}
+        if edge["mode"] == "bike":
+            geometry = {}
         if edge["mode"] == "bike" and bike_router is not None:
             try:
                 source_node = nodes[edge["from"]]
@@ -425,7 +431,13 @@ def plan_journey(origin, destination, *, available_in_minutes, now, mrt_map, sta
         steps.append({"mode": edge["mode"], "label": name, "seconds": round(edge["seconds"]),
                       "transfer_seconds": transfer + boarding, "transfer_label": "＋".join(transfer_labels),
                       "estimated": edge["estimated"]})
-        if geometry.get("type") in {"LineString", "MultiLineString"} and geometry.get("coordinates"):
+        if len(geometry.get("coordinates", [])) < 2:
+            if distance_m(a, b) > 1:
+                missing += 1
+                for point in (a, b):
+                    features.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": point},
+                                     "properties": {"mode": edge["mode"], "label": name, "missing": True}})
+        elif geometry.get("type") in {"LineString", "MultiLineString"}:
             features.append({"type": "Feature", "geometry": geometry,
                              "properties": {"mode": edge["mode"], "label": name,
                                             "estimated": edge["estimated"]}})
@@ -433,6 +445,6 @@ def plan_journey(origin, destination, *, available_in_minutes, now, mrt_map, sta
                               for edge, transfer, boarding, _ in edges))
     from datetime import timedelta
     arrival = now + timedelta(minutes=available_in_minutes, seconds=total_seconds)
-    return {"status": "ok", "available_in_minutes": available_in_minutes,
+    return {"status": "ok", "missing": missing, "available_in_minutes": available_in_minutes,
             "total_seconds": total_seconds, "arrival_at": arrival.isoformat(), "steps": steps,
             "geometry": {"type": "FeatureCollection", "features": features}}

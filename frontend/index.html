@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>雙北轉乘服務網站</title>
-  <link rel="stylesheet" href="./style.css?v=trip1219">
-  <script defer src="./app.js?v=trip1219"></script>
+  <link rel="stylesheet" href="./style.css?v=choices1219">
+  <script defer src="./app.js?v=choices1219"></script>
 </head>
 <body>
   <header class="top">
@@ -24,6 +24,7 @@
           <button id="trip-clear" disabled>清除</button>
         </div>
         <p id="trip-info" class="muted" role="status">選擇起點或終點後，在地圖上點選位置。</p>
+        <div id="trip-options" aria-label="路線選擇"></div>
         <ol id="trip-steps"></ol>
       </section>
       <section aria-label="轉乘推薦">
@@ -94,7 +95,7 @@
     </aside>
     <div class="trip-map">
     <div id="trip-banner" hidden>
-      <strong id="trip-time"></strong><span id="trip-next"></span>
+      <strong id="trip-time"></strong><span id="trip-next"></span><button type="button" id="trip-arrived">已抵達</button>
     </div>
     <section class="map-panel" aria-label="雙北地圖">
       <div id="map"></div>
@@ -107,6 +108,7 @@
         </select>
         <button id="basemap-theme" type="button" hidden disabled>切換深色</button>
       </div>
+      <button type="button" id="trip-layers" aria-controls="map-legend" aria-expanded="false" hidden>圖層</button>
       <div id="map-legend" class="map-legend">
         <fieldset class="point-layers">
           <legend>捷運圖層</legend>
