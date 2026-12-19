@@ -597,7 +597,7 @@ function remainingOptions(route, fresh) {
   const [reached, ...tail] = route.legs;
   if (!tail.length) return [];
   const legs = tail.map(l => ({ ...l, end: l.end - reached.end }));
-  const old = { legs, seconds: legs.at(-1).end, original: true, missing: legs.filter(l => l.missing).length };
+  const old = { legs, degraded: route.degraded, seconds: legs.at(-1).end, original: true, missing: legs.filter(l => l.missing).length };
   const key = r => JSON.stringify(r.legs.map(l => [l.mode.split(" 往")[0], l.name, l.point, l.path]));
   const next = fresh[0];
   if (!next) return [old];
@@ -729,12 +729,17 @@ function bindTrip(map, onSelect) {
     for (const leg of current.legs) {
       const row = document.createElement("li");
       const time = new Date(epoch + leg.end * 1000);
+      const source = {matrix:"站間矩陣",valhalla:"即時路網",estimate:"距離估算"}[leg.walk_source];
+      const exit = [leg.origin_id,leg.destination_id].filter(id => id?.startsWith("mrt:"))
+        .map(id => id.endsWith(":0") ? id.split(":")[1] + " 出口" : id.split(":").slice(1).join(" 出口 ")).join(" → ");
+      const detail = source ? "（" + source + " " + leg.walk_seconds + " 秒" + (exit ? " · " + exit : "") + "）" : "";
       row.textContent = time.toLocaleTimeString("zh-TW", { hour12:false, hour:"2-digit", minute:"2-digit" }) +
-        "　" + leg.mode + " → " + leg.name + (leg.missing ? "（缺路網）" : "");
+        "　" + leg.mode + " → " + leg.name + detail + (leg.missing ? "（缺路網）" : "");
       steps.append(row);
     }
     info.textContent = (routes[0].original && routes.length > 1 ? "可續走原路線，或切換至重新推薦的路線。" :
       "可選 " + routes.length + " 條路線，時間為估算。") +
+      (current.degraded ? "步行資料不完整，部分時間依距離估算。" : "") +
       (current.missing ? "有 " + current.missing + " 段缺少路網，僅標站點。" : "");
     element("banner").hidden = false;
     arrived.disabled = busy;

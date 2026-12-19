@@ -178,4 +178,6 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - [x] 步行矩陣 --radius 1200，測試臨界值、跨格、雙向、自身、過遠不發送、斷點續算與不同半徑及全配對拒絕混用。
   - 依 ROUTING.md 第 5 節建置與續跑。按照網站距離公式分格，每批單一來源搭配最多 20 站。以全套 Python、Node、現有 CSV 及模擬路由驗證。
 
-- [ ] 步行矩陣接入 /api/trip。先測唯讀性、方向、查無路徑、最低秒數出口、任意點雙向即時計算、錯過班次及三組推薦。用已完成資料庫驗證初搜、抵達後搜尋、地圖沿路網及延遲。
+- [x] 步行矩陣接入 /api/trip。先測唯讀性、方向、查無路徑、最低秒數出口、任意點雙向即時計算、錯過班次及三組推薦。用已完成資料庫驗證初搜、抵達後搜尋、地圖沿路網及延遲。
+  - 先提交四項失敗測試 7746c69。使用既有 data/walking_times_1200m.sqlite3 唯讀查詢，不需重建。共用有向來源列快取與班次索引，按出口挑選最短步行時間，起終點透過 Valhalla 行人矩陣分批計算，選定路段再取得路網線形。介面顯示來源與秒數，服務故障會標示估算或缺線。
+  - 啟動本機 Valhalla（127.0.0.1 連接埠 8002）及啟動網站.cmd，選起終點、搜尋、切換公車方案、按已抵達、切換新推薦。以 /api/trip 的 walking 欄位及 TEST.md 座標複驗。執行 python -B -m unittest discover -s tests -v 及 node --test tests/*.test.mjs。

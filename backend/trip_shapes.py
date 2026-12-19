@@ -108,7 +108,9 @@ def render_routes(routes, mrt, buses, router=road):
                 else:
                     job = jobs.get((mode, tuple(start), tuple(point)))
                     path = (job.result() or []) if job else []
-                steps.append({"name": name, "mode": mode, "end": seconds, "point": point,
+                details = {key: leg[key] for key in ("walk_seconds", "walk_source", "origin_id", "destination_id")
+                           if key in leg}
+                steps.append({**details, "name": name, "mode": mode, "end": seconds, "point": point,
                               "path": path, "missing": not path and distance_m(start, point) > 1})
                 start = point
         route["legs"] = steps
