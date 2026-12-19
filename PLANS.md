@@ -154,3 +154,5 @@ python import_mrt_timetable.py $lastTrainCsv.FullName $stationCodesCsv.FullName 
 $travelCsv = Get-ChildItem -LiteralPath '捷運資料' -File -Filter '*1150830*.csv'
 python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.json'
 ```
+
+- [ ] 整合 1219 最快路線與 1217 轉乘推薦。先執行 node --test tests/transition.test.mjs 驗證排序、收合及選點互斥，再跑全部 Python 與 Node 測試。
