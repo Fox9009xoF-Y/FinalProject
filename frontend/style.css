@@ -141,3 +141,8 @@ dd { margin: 0; }
 #trip-saving { font-size:.85rem; color:#c9eefa; }
 #trip-switch { background:#ff83c9; color:#260f20; font-weight:700; }
 #trip-skip { border:1px solid #96afc3; }
+
+#trip-confirm { width:100%; margin-top:.6rem; background:#ff83c9; color:#260f20; font-weight:700; }
+#trip-confirm:hover:not(:disabled) { background:#ffa0d8; }
+#trip-brightness { width:100%; border-color:#ff83c9; color:#ffb4dd; }
+#trip-brightness[aria-pressed="true"] { background:#392237; color:white; }

@@ -298,6 +298,7 @@ function trainPositions(snapshot, elapsed) {
       properties: { color: train.color, label, badge, line_id: train.line_id,
         ...(Number.isFinite(heading) ? { heading } : {}),
         line: train.line, terminal: train.terminal, updated_at: train.updated_at ?? "",
+        atStation: train.source === "openfun" && train.position_kind === "station" && train.pending_until == null,
         train_number: train.train_number ?? "" },
     });
   }
@@ -622,24 +623,75 @@ function currentRide(route, elapsed) {
   return leg && leg.depart <= elapsed && /^(公車|捷運) /.test(leg.mode) ? leg : null;
 }
 
+function rideObservation(ride,f,now,lock) {
+  const bus = ride.mode.startsWith("公車 ");
+  const [,line,terminal] = ride.mode.match(/^捷運 (\S+) 往(.+)$/) || [];
+  const p = f.properties;
+  const key = bus ? f.id : p.train_number;
+  if (!key || (lock && key !== lock.key)) return null;
+  if (bus ? (!p.vehicle_id || !String(key).startsWith(ride.city + ":") ||
+      p.route_id !== ride.route_id || p.direction !== ride.direction)
+    : (!line || p.line_id !== line || p.terminal !== terminal)) return null;
+  const age = (now - Date.parse(bus ? p.located_at : p.updated_at)) / 1000;
+  if (!(age >= -5 && age <= 90)) return null;
+  const point = f.geometry.coordinates;
+  return {key,point,age};
+}
+
+// 位置只能用同方向的班次，捷運動畫的預估抵站不代表實際進站。
+function observedArrival(route, elapsed, now, vehicles, locks) {
+  const index = route.legs.findIndex(l => l.ride_id != null && /^(公車|捷運) /.test(l.mode));
+  if (index < 0) return -1;
+  const leg = route.legs[index];
+  if (elapsed < leg.depart) return -1;
+  const feed = vehicles(leg);
+  const id = leg.ride_id;
+  if (!locks.has(id)) {
+    // 允許實際車輛晚於班表抵達，仍只配對本段的班次。
+    locateRide(route, Math.min(elapsed, leg.end - .001), now, feed, locks);
+  }
+  const lock = locks.get(id);
+  if (!lock) return -1;
+  const bus = leg.mode.startsWith("公車 ");
+  for (const f of feed) {
+    const observation = rideObservation(leg,f,now,lock);
+    if (!observation) continue;
+    const {point,age} = observation;
+    const stamp = now - age*1000;
+    if (elapsed-age < leg.depart-5 || stamp <= (lock.used ?? -Infinity)) continue;
+    if (!bus && !f.properties.atStation) continue;
+    let reached = -1;
+    let nearest = bus ? 35 : 120;
+    // 低頻 GPS 可能已經跳過一站，只能沿同一班車的連續站序前進。
+    for (let j=index; j<route.legs.length; j++) {
+      const next = route.legs[j];
+      if (next.ride_id !== id || next.mode !== leg.mode) break;
+      if (j>index && elapsed-age < next.depart-15) break;
+      const distance = trackSegmentLength(point,next.point);
+      if (distance < nearest) {
+        nearest = distance;
+        reached = j;
+      }
+    }
+    if (reached >= index) {
+      lock.used = stamp;
+      return reached;
+    }
+  }
+  return -1;
+}
+
 function locateRide(route, elapsed, now, features, locks) {
   const ride = currentRide(route, elapsed);
   if (!ride) return null;
   const bus = ride.mode.startsWith("公車 ");
-  const [,line,terminal] = ride.mode.match(/^捷運 (\S+) 往(.+)$/) || [];
   const id = ride.ride_id;
   const lock = locks.get(id);
   const candidates = [];
   for (const f of features) {
-    const p = f.properties;
-    const key = bus ? f.id : p.train_number;
-    if (!key || (lock && key !== lock.key)) continue;
-    if (bus ? (!p.vehicle_id || !String(key).startsWith(ride.city + ":") ||
-        p.route_id !== ride.route_id || p.direction !== ride.direction)
-      : (!line || p.line_id !== line || p.terminal !== terminal)) continue;
-    const age = (now - Date.parse(bus ? p.located_at : p.updated_at)) / 1000;
-    if (!(age >= -5 && age <= 90)) continue;
-    const point = f.geometry.coordinates;
+    const observation = rideObservation(ride,f,now,lock);
+    if (!observation) continue;
+    const {key,point,age} = observation;
     let match;
     for (const [i,l] of route.legs.entries()) {
       if (l.ride_id !== id || l.mode !== ride.mode || (lock?.route === route && i < lock.index)) continue;
@@ -659,7 +711,7 @@ function locateRide(route, elapsed, now, features, locks) {
   const best = candidates[0];
   if (!best || (candidates[1] && candidates[1].score-best.score < 15)) return null;
   const {i,pos,wait,key} = best;
-  locks.set(id,{key,index:i,route});
+  locks.set(id,{key,index:i,route,used:lock?.used});
   const segment = route.legs[i];
   // 站間裁短後的起點不能當成下車站，只有真正的停靠站可直接轉乘。
   if (!segment.inMotion && pos.distanceAlong <= 12 && segment.board) {
@@ -699,6 +751,19 @@ function bindTrip(map, onSelect, vehicles = () => []) {
   const colors = ["#ff68bd", "#65e1ff", "#ffda78"];
   let picking = null, revision = 0, timer, routes = [], active = 0, epoch, busy = false;
   const offer = element("offer");
+  const confirm = element("confirm"), brightness = element("brightness");
+  const history = [];
+  let mapFirst = false;
+  function remember(path) {
+    if (path?.length >= 2) history.push({type:"Feature",properties:{},
+      geometry:{type:"LineString",coordinates:path}});
+  }
+  confirm.onclick = () => {
+    if (busy || !routes.length) return;
+    routes = [{...routes[active], confirmed:true}];
+    offer.hidden = true;
+    choose(0,true);
+  };
   const locks = new Map();
   let cancelWatch, checking = false, selection = 0;
   function position() {
@@ -747,6 +812,14 @@ function bindTrip(map, onSelect, vehicles = () => []) {
         info.textContent = "本次檢查已完成，繼續原路線。";
         return;
       }
+      const index = locks.get(here.id).index;
+      for (const leg of routes[active].legs.slice(0,index)) remember(leg.path);
+      const ridden = routes[active].legs[index];
+      if (here.wait === 0) remember(ridden.path);
+      else if (here.prefix.length) {
+        const pos = projectToTrack(here.point,ridden.path);
+        if (pos) remember([...ridden.path.slice(0,pos.nextVertex),pos.coordinate]);
+      }
       points[0] = here.point;
       epoch = time;
       routes = [here.original,faster];
@@ -760,6 +833,10 @@ function bindTrip(map, onSelect, vehicles = () => []) {
       if (selected === selection) checking = false;
     }
   }
+  map.addSource("trip-history", {type:"geojson",data:EMPTY});
+  map.addLayer({id:"trip-history",type:"line",source:"trip-history",
+    layout:{"line-cap":"round","line-join":"round"},
+    paint:{"line-color":"#ee82b9","line-width":5,"line-opacity":.48}});
   map.addSource("journey", { type: "geojson", data: EMPTY });
   map.addLayer({ id: "trip-dim", type: "background", paint: {
     "background-color": "#050914", "background-opacity": 0 } });
@@ -780,10 +857,23 @@ function bindTrip(map, onSelect, vehicles = () => []) {
     toggle.textContent = open ? "收合" : "圖層";
   }
   toggle.onclick = () => expand(legend.hidden);
+  brightness.onclick = () => {
+    mapFirst = !mapFirst;
+    draw();
+  };
   function shade(show) {
+    if (toggle.hidden === show) expand(!show);
     toggle.hidden = !show;
-    expand(!show);
-    map.setPaintProperty?.("trip-dim", "background-opacity", show ? 0.42 : 0);
+    brightness.hidden = !routes.length;
+    brightness.textContent = mapFirst ? "調暗地圖，突顯路線" : "恢復地圖亮度，調暗路線";
+    brightness.setAttribute("aria-pressed",String(mapFirst));
+    const opacity = mapFirst ? .55 : 1;
+    map.setPaintProperty?.("trip-dim", "background-opacity", show && !mapFirst ? .42 : 0);
+    map.setPaintProperty?.("journey-line", "line-opacity", opacity);
+    map.setPaintProperty?.("journey-border", "line-opacity", mapFirst ? .24 : 1);
+    map.setPaintProperty?.("journey-stops", "circle-opacity", opacity);
+    map.setPaintProperty?.("journey-stops", "circle-stroke-opacity", opacity);
+    map.setPaintProperty?.("trip-history", "line-opacity", mapFirst ? .25 : .48);
   }
   const minutes = r => Math.ceil(r.seconds / 60) + " 分";
   const code = i => String.fromCharCode(65 + i);
@@ -811,6 +901,7 @@ function bindTrip(map, onSelect, vehicles = () => []) {
       const badge = document.createElement("button");
       badge.type = "button";
       badge.className = "trip-badge";
+      badge.style.opacity = mapFirst ? ".7" : "1";
       badge.style.setProperty("--route-color", color);
       badge.textContent = code(i) + " · " + minutes(route);
       badge.onclick = e => { e.stopPropagation(); if (!busy) decide(i); };
@@ -819,8 +910,9 @@ function bindTrip(map, onSelect, vehicles = () => []) {
         .setLngLat(anchor).addTo(map);
       markers.push(marker);
     });
+    map.getSource("trip-history").setData({type:"FeatureCollection",features:[...history]});
     map.getSource("journey").setData({ type: "FeatureCollection", features });
-    for (const id of ["trip-dim", "journey-border", "journey-line", "journey-stops"]) map.moveLayer(id);
+    for (const id of ["trip-dim", "trip-history", "journey-border", "journey-line", "journey-stops"]) map.moveLayer(id);
     if (fit && bounds.length) {
       const box = new window.maplibregl.LngLatBounds();
       bounds.forEach(p => box.extend(p));
@@ -842,12 +934,17 @@ function bindTrip(map, onSelect, vehicles = () => []) {
     info.textContent = index === null ? (search.disabled ? "在地圖上選取起點與終點" : "按搜尋，以現在時間出發") :
       "請點選地圖上的" + (index ? "終點" : "起點");
   }
-  function reset() {
+  function reset(reason = "clear") {
+    if (reason === "clear") history.length = 0;
+    if (reason !== "advance") {
+      mapFirst = false;
+      cancelWatch?.();
+      cancelWatch = null;
+      locks.clear();
+    }
+    confirm.hidden = true;
     revision++;
     selection++;
-    cancelWatch?.();
-    cancelWatch = null;
-    locks.clear();
     offer.hidden = true;
     checking = false;
     busy = false;
@@ -865,6 +962,8 @@ function bindTrip(map, onSelect, vehicles = () => []) {
     if (!cancelWatch) cancelWatch = watchTrip(recheck);
     active = i;
     const current = routes[i];
+    confirm.hidden = !offer.hidden || (routes.length === 1 && current.confirmed === true);
+    confirm.disabled = busy;
     list.replaceChildren();
     let alt = 1;
     routes.forEach((r, j) => {
@@ -873,7 +972,7 @@ function bindTrip(map, onSelect, vehicles = () => []) {
       button.setAttribute("aria-pressed", String(i === j));
       button.style.setProperty("--route-color", colors[i === j ? 0 : alt++]);
       const modes = [...new Set(r.legs.map(l => l.mode).filter(m => m !== "步行"))];
-      const title = r.original ? "原路線" : routes[0].original ? "重新推薦" : j ? "替代路線" : "最快";
+      const title = routes.length === 1 && r.confirmed ? "導航中" : r.original ? "原路線" : routes[0].original ? "重新推薦" : j ? "替代路線" : "最快";
       const heading = document.createElement("strong");
       heading.textContent = code(j) + "　" + title + " · " + minutes(r);
       button.append(heading, document.createTextNode(modes.join(" → ") || "全程步行"));
@@ -893,7 +992,7 @@ function bindTrip(map, onSelect, vehicles = () => []) {
         "　" + leg.mode + " → " + leg.name + detail + (leg.missing ? "（缺路網）" : "");
       steps.append(row);
     }
-    info.textContent = (routes[0].original && routes.length > 1 ? "可續走原路線，或切換至重新推薦的路線。" :
+    info.textContent = (routes.length === 1 && current.confirmed ? "已選擇此路線，導航中。" : routes[0].original && routes.length > 1 ? "可續走原路線，或切換至重新推薦的路線。" :
       "可選 " + routes.length + " 條路線，時間為估算。") +
       (current.degraded ? "步行資料不完整，部分時間依距離估算。" : "") +
       (current.missing ? "有 " + current.missing + " 段缺少路網，僅標站點。" : "");
@@ -901,9 +1000,11 @@ function bindTrip(map, onSelect, vehicles = () => []) {
     arrived.disabled = busy;
     element("next").textContent = "下一站 → " + current.legs[0].name;
     function update() {
-      // 以既有即時資料在上車時鎖定班次，不增加輪詢流量。
-      const ride = currentRide(current,(Date.now()-epoch)/1000);
-      if (ride && !locks.has(ride.ride_id)) position();
+      if (!busy && current === routes[active]) {
+        const now = Date.now();
+        const reached = observedArrival(current,(now-epoch)/1000,now,vehicles,locks);
+        if (reached >= 0) { arrive(reached); return; }
+      }
       element("time").textContent = "剩 " + Math.max(0,Math.ceil((current.seconds - (Date.now()-epoch)/1000)/60)) + " 分";
     }
     clearInterval(timer);
@@ -912,18 +1013,19 @@ function bindTrip(map, onSelect, vehicles = () => []) {
     map.resize();
     draw(fit);
   }
-  async function run(previous = null) {
+  async function run(previous = null, origin = points[0]) {
     const request = ++revision;
     if (!cancelWatch) cancelWatch = watchTrip(recheck);
-    busy = search.disabled = arrived.disabled = true;
+    busy = search.disabled = arrived.disabled = confirm.disabled = true;
     epoch = Date.now();
     info.textContent = previous ? "已抵達，正在重新計算…" : "正在比較各種路線…";
-    const query = new URLSearchParams({lon:points[0][0], lat:points[0][1], to_lon:points[1][0],
+    const query = new URLSearchParams({lon:origin[0], lat:origin[1], to_lon:points[1][0],
       to_lat:points[1][1], departure:new Date(epoch).toISOString()});
     try {
       const trip = await getJson("/api/trip?" + query);
       if (revision !== request) return;
       routes = previous ? remainingOptions(previous, trip.options) : trip.options;
+      if (previous && !routes[0]?.original) locks.clear();
       choose(0,true);
     } catch (error) {
       if (revision !== request) return;
@@ -931,7 +1033,7 @@ function bindTrip(map, onSelect, vehicles = () => []) {
       else { cancelWatch?.(); cancelWatch = null; }
       info.textContent = (previous ? "已保留原路線。重算失敗，" : "") + error.message;
     } finally {
-      if (revision === request) busy = arrived.disabled = search.disabled = false;
+      if (revision === request) busy = arrived.disabled = search.disabled = confirm.disabled = false;
     }
   }
   picks.forEach((button, index) => button.onclick = () => {
@@ -941,23 +1043,28 @@ function bindTrip(map, onSelect, vehicles = () => []) {
   });
   clear.onclick = () => { points.fill(null); reset(); select(null); };
   search.onclick = () => { onSelect(); reset(); run(); };
-  arrived.onclick = () => {
+  function arrive(index = 0) {
     if (busy || !routes.length) return;
-    const previous = routes[active];
-    points[0] = previous.legs[0].point;
-    reset();
+    const route = routes[active];
+    const reached = route.legs[index];
+    const previous = {...route, legs:route.legs.slice(index)};
+    const origin = [...reached.point];
+    for (const leg of route.legs.slice(0,index+1)) remember(leg.path);
+    points[0] = origin;
+    const tail = remainingOptions(previous, []);
+    reset(tail.length ? "advance" : "finish");
     select(null);
-    routes = remainingOptions(previous, []);
-    if (!routes.length) {
+    if (!tail.length) {
       info.textContent = "已抵達目的地。";
       search.disabled = true;
-      draw();
       return;
     }
+    routes = tail;
     epoch = Date.now();
     choose(0);
-    run(previous);
-  };
+    run(previous,origin);
+  }
+  arrived.onclick = () => arrive();
   select(null);
   const pick = event => {
     if (picking === null) return false;
