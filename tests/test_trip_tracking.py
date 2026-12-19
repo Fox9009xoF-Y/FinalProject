@@ -24,4 +24,3 @@ class RideTracking(unittest.TestCase):
         self.assertEqual(b["depart"], a["end"])
         self.assertEqual(b["board"], points[1])
         self.assertEqual(a["ride_id"], b["ride_id"])
-
