@@ -91,7 +91,7 @@ test("同車途中站只有時間站名，換車及終點保留路線且連號",
  const rows=s.btn("steps").children;
  assert.equal(rows[0].className,"via-stop");
  assert.match(rows[0].textContent,/^\d+:\d+\s+乙$/);
- assert.match(rows[1].textContent,/公車 1 → 丙/);
+ assert.match(rows[1].textContent,/^\d+:\d+\s+丙下車 → 轉乘公車 1$/);
  assert.deepEqual(rows.slice(1).map(r=>r.value),[1,2]);
  assert.equal(app.isViaStop({...first,mode:"捷運 O 往迴龍"},{...second,mode:"捷運 O 往迴龍"}),true);
  assert.equal(app.isViaStop(first,{...second,direction:"1"}),false);
@@ -137,4 +137,17 @@ test("直接轉乘標出捷運方向，借還車與終點不虛構下一班",asy
  assert.match(rows[1].textContent,/北門下車 → 步行至北門站出口/);
  assert.match(rows[2].textContent,/北門站出口 → 租借 YouBike/);
  assert.match(rows[3].textContent,/市民廣場還車$/);
+});
+
+test("已在車上、重估及接受更快路線後，下車站一律以站名開頭",async t=>{
+ const s=await setup(t);
+ const rows=()=>s.btn("steps").children.map(row=>row.textContent);
+ assert.match(rows()[2],/^\d+:\d+\s+丁下車$/);
+ await s.cycle();
+ assert.match(rows()[2],/^\d+:\d+\s+丁下車$/);
+ s.click("switch");
+ assert.match(rows()[0],/^\d+:\d+\s+乙下車 → 步行至捷運站 → 轉乘捷運 O 往迴龍$/);
+ assert.match(rows()[2],/^\d+:\d+\s+丁下車$/);
+ await s.move(b);
+ assert.match(rows()[0],/步行至捷運站 → 搭乘捷運 O 往迴龍/);
 });
