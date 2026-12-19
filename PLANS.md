@@ -200,4 +200,4 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 
 - [x] 補六站驗收程式整合測試，實際套用 render_routes、驗證最終站名與時間欄位及 API 輸入。
 
-- [ ] 以公車 22 驗收發現的 25 秒差距補測，提示與地圖比較顯示分秒，途中保留精度，再執行兩套測試。
+- [x] 以公車 22 驗收發現的 25 秒差距補測，提示與地圖比較顯示分秒，途中保留精度，再執行兩套測試。

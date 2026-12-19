@@ -904,13 +904,13 @@ function bindTrip(map, onSelect, vehicles = () => []) {
           if (expired()) { routes.pop(); pendingOffer=null; }
           else {
             offer.hidden=false;
-            element("saving").textContent="原路線剩餘 "+minutes(original)+"鐘\n新路線剩餘 "+minutes(alternative)+
-              "鐘\n預計節省 "+(saving<60?saving+" 秒":Math.floor(saving/60)+" 分鐘");
+            showComparison();
             element("directions").textContent=transferText(alternative,alight);
           }
         }
       } else dismissed=null;
       choose(0,!offer.hidden);
+      if (!offer.hidden) offer.scrollIntoView?.({block:'nearest'});
       info.textContent=result.status || "已按最新交通資料更新。"+(result.estimated?"部分路段採站間或班表估算。":"");
     } catch (e) {
       if (selected===selection) {
@@ -963,7 +963,18 @@ function bindTrip(map, onSelect, vehicles = () => []) {
     map.setPaintProperty?.("journey-stops", "circle-stroke-opacity", opacity);
     map.setPaintProperty?.("trip-history", "line-opacity", mapFirst ? .25 : .48);
   }
-  const minutes = r => Math.ceil(r.seconds / 60) + " 分";
+  function duration(seconds) {
+    const total = Math.round(seconds);
+    const m = Math.floor(total / 60), s = total % 60;
+    if (!m) return s + " 秒";
+    return m + (s ? " 分 " + s + " 秒" : " 分鐘");
+  }
+  function showComparison() {
+    element("saving").textContent = "原路線剩餘 " + duration(routes[0].seconds)
+      + "\n新路線剩餘 " + duration(routes[1].seconds)
+      + "\n預計節省 " + duration(pendingOffer.saving);
+  }
+  const minutes = r => pendingOffer ? duration(r.seconds) : Math.ceil(r.seconds / 60) + " 分";
   const code = i => String.fromCharCode(65 + i);
   function draw(fit = false) {
     markers.splice(0).forEach(m => m.remove());
@@ -1164,8 +1175,7 @@ function bindTrip(map, onSelect, vehicles = () => []) {
       pendingOffer.alight-=passed;
       epoch=Date.now();
       element("directions").textContent=transferText(routes[1],pendingOffer.alight);
-      element("saving").textContent="原路線剩餘 "+minutes(routes[0])+"鐘\n新路線剩餘 "+minutes(routes[1])+
-        "鐘\n預計節省 "+Math.floor(pendingOffer.saving/60)+" 分鐘";
+      showComparison();
       choose(0);
       return;
     }
