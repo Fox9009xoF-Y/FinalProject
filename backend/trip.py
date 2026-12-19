@@ -6,9 +6,13 @@ from math import ceil, hypot
 
 from .fetcher import parse_timestamp
 
+TRANSFER_RADIUS_M = 1200
+LON_M_PER_DEGREE = 100900
+LAT_M_PER_DEGREE = 111000
+
 
 def metres(a, b):
-    return hypot((a[0] - b[0]) * 100900, (a[1] - b[1]) * 111000)
+    return hypot((a[0] - b[0]) * LON_M_PER_DEGREE, (a[1] - b[1]) * LAT_M_PER_DEGREE)
 
 
 def walk(a, b):
@@ -82,7 +86,9 @@ def services(snapshot, schedule, positions, now):
 
 
 def cell(point):
-    return int(point[0] * 200), int(point[1] * 200)
+    # 每格邊長等於轉乘半徑，檢查相鄰九格即可涵蓋所有候選站。
+    return (int(point[0] * LON_M_PER_DEGREE / TRANSFER_RADIUS_M),
+            int(point[1] * LAT_M_PER_DEGREE / TRANSFER_RADIUS_M))
 
 
 def leg(mode, name, path, end):
@@ -156,7 +162,7 @@ def plan(start, end, buses, metro, bikes, rides, *, excluded=frozenset(), requir
             for i in range(x - 1, x + 2):
                 for j in range(y - 1, y + 2):
                     for next_kind, target, dest in nearby.get((i, j), ()):
-                        if metres(point, dest) <= 500:
+                        if metres(point, dest) <= TRANSFER_RADIUS_M + 1e-8:
                             approach(next_kind, target, dest, point, at, path)
         elif kind == "bike":
             # 較早的租借點若已能騎到此處，直接從該點騎往任意還車站都不會更慢。

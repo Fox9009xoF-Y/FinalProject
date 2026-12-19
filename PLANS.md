@@ -172,4 +172,5 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - [x] 步行矩陣共用網站雙北站點與營運商備援，先測同號站、缺市保留原檔及範圍過濾後缺市禁止建置。
   - 依 ROUTING.md 第 5 節先以 python build_walking_matrix.py --export-bikes 匯出，再指定獨立資料庫建置。續跑不更新 CSV。使用 C:\workspace\trip-deps 跑 Python 全套及 Node 測試，另以雙北快照驗證匯出、舊單市檔拒收。
 
-- [ ] 新版最快路線站間轉乘半徑改為 1,200 公尺，確認跨格 1,199 與 1,200 公尺可搭，1,201 公尺排除。
+- [x] 新版最快路線站間轉乘半徑改為 1,200 公尺，確認跨格 1,199 與 1,200 公尺可搭，1,201 公尺排除。
+  - 同步調整空間網格邊長，站間以直線距離篩選。無需建構，重啟網站後生效。重跑 Python、Node 全套與固定站點抽查，詳見 TEST.md。
