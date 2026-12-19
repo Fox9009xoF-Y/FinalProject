@@ -91,7 +91,7 @@ test("同車途中站只有時間站名，換車及終點保留路線且連號",
  const rows=s.btn("steps").children;
  assert.equal(rows[0].className,"via-stop");
  assert.match(rows[0].textContent,/^\d+:\d+\s+乙$/);
- assert.match(rows[1].textContent,/^\d+:\d+\s+丙下車 → 轉乘公車 1（預計 15 分 0 秒後到站）$/);
+ assert.match(rows[1].textContent,/^\d+:\d+\s+丙下車（預計 15 分 0 秒後到站） → 轉乘公車 1$/);
  assert.deepEqual(rows.slice(1).map(r=>r.value),[1,2]);
  assert.equal(app.isViaStop({...first,mode:"捷運 O 往迴龍"},{...second,mode:"捷運 O 往迴龍"}),true);
  assert.equal(app.isViaStop(first,{...second,direction:"1"}),false);
@@ -119,9 +119,9 @@ test("步行抵達師大綜合大樓即標明搭公車 18，臺北車站下車�
    {mode:"步行",name:"目的地",point:d,path:[c,d],end:1420}
  ]});
  const rows=s.btn("steps").children;
- assert.match(rows[0].textContent,/步行至師大綜合大樓 → 搭乘公車 18（走 2 分 51 秒）$/);
+ assert.match(rows[0].textContent,/步行至師大綜合大樓（走 2 分 51 秒） → 搭乘公車 18$/);
  assert.match(rows[1].textContent,/^\d+:\d+\s+師大$/);
- assert.match(rows[2].textContent,/^\d+:\d+\s+臺北車站\(開封\)下車 → 步行至目的地（預計 15 分 0 秒後到站）$/);
+ assert.match(rows[2].textContent,/^\d+:\d+\s+臺北車站\(開封\)下車（預計 15 分 0 秒後到站） → 步行至目的地$/);
  assert.match(rows[3].textContent,/抵達目的地$/);
 });
 
@@ -133,8 +133,8 @@ test("直接轉乘標出捷運方向，借還車與終點不虛構下一班",asy
    {...last,mode:"YouBike",name:"市民廣場"}
  ]});
  const rows=s.btn("steps").children;
- assert.match(rows[0].textContent,/古亭下車 → 轉乘捷運 G 往松山/);
- assert.match(rows[1].textContent,/北門下車 → 步行至北門站出口/);
+ assert.match(rows[0].textContent,/古亭下車（預計 10 分 0 秒後到站） → 轉乘捷運 G 往松山/);
+ assert.match(rows[1].textContent,/北門下車（預計 15 分 0 秒後到站） → 步行至北門站出口/);
  assert.match(rows[2].textContent,/北門站出口 → 租借 YouBike/);
  assert.match(rows[3].textContent,/市民廣場還車$/);
 });
@@ -146,10 +146,10 @@ test("已在車上、重估及接受更快路線後，下車站一律以站名�
  await s.cycle();
  assert.match(rows()[2],/^\d+:\d+\s+丁下車（預計 \d+ 分 \d+ 秒後到站）$/);
  s.click("switch");
- assert.match(rows()[0],/^\d+:\d+\s+乙下車 → 步行至捷運站 → 轉乘捷運 O 往迴龍（預計 10 分 0 秒後到站）$/);
+ assert.match(rows()[0],/^\d+:\d+\s+乙下車（預計 10 分 0 秒後到站） → 步行至捷運站 → 轉乘捷運 O 往迴龍$/);
  assert.match(rows()[2],/^\d+:\d+\s+丁下車（預計 \d+ 分 \d+ 秒後到站）$/);
  await s.move(b);
- assert.match(rows()[0],/步行至捷運站 → 搭乘捷運 O 往迴龍/);
+ assert.match(rows()[0],/步行至捷運站（走 3 分 0 秒） → 搭乘捷運 O 往迴龍/);
 });
 
 test("捷運與公車以目的站時刻倒數，步行分秒與出口不隨時鐘縮短",async t=>{

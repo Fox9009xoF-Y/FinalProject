@@ -211,3 +211,5 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
   - 所有方案共用 stepInstruction。啟動網站後選起終點、搜尋、切換方案、確認及已抵達，逐站核對下一段動作。
 
 - [x] 左欄時間說明。以 walk_seconds 顯示固定步行分秒並保留捷運出口，移除路網來源字樣。依原行程基準時間及下車站 end 更新預計到站倒數，過時不推斷實際抵達，途中站不加字。先測 171 秒、16 秒、整分、跨分、重新推薦與逾時。
+
+- [ ] Chrome 發現步行與下車的時間若緊接下一班車名會混淆。將驗收位置明定於各動作後、箭頭前，逐字核對秒數與轉乘順序，再跑全套。
