@@ -1,6 +1,9 @@
 """雙北站點全配對步行時間矩陣。時間單位為秒。"""
 
 import argparse
+import asyncio
+from tempfile import NamedTemporaryFile
+from . import fetcher
 import csv
 import hashlib
 import json
@@ -70,6 +73,38 @@ def load_all_points(bus_path, bike_path, mrt_path):
     for kind, path in zip(KINDS, (bus_path, bike_path, mrt_path)):
         points.extend(load_points(path, kind))
     return points
+
+
+def require_cities(points):
+    cities = {p.source_id.partition(":")[0].lower().replace("_", "")
+              for p in points if p.kind == "bike"}
+    for city, name in (("taipei", "臺北"), ("newtaipei", "新北")):
+        if city not in cities:
+            raise ValueError(f"路由範圍內缺少{name}市 YouBike 站點，停止建置")
+
+
+async def export_bikes(path, fetch=fetcher.fetch_bytes):
+    taipei, ntpc = await asyncio.gather(
+        fetch(fetcher.TAIPEI_BIKES), fetcher.new_taipei_bikes(fetch))
+    features = fetcher.normalize_bikes(taipei, "taipei") + ntpc
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(mode="w", encoding="utf-8", newline="",
+                            dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            writer = csv.writer(stream)
+            writer.writerow(("id", "lon", "lat"))
+            for feature in sorted(features, key=lambda f: f["id"]):
+                writer.writerow((feature["id"], *feature["geometry"]["coordinates"]))
+            stream.close()
+            points = load_points(temporary, "bike")
+            require_cities(points)
+            temporary.replace(path)
+            return points
+        finally:
+            stream.close()
+            temporary.unlink(missing_ok=True)
 
 
 def chunks(items, size):
@@ -193,13 +228,18 @@ def create_database(connection, points, signature, batch_size):
     connection.commit()
 
 
-def build(bus_path, bike_path, mrt_path, output, router, *, batch_size=None, progress=None):
+def build(bus_path, bike_path, mrt_path, output, router, *, batch_size=None, progress=None, formal=False):
     """建立或續跑 SQLite 內所有點位的有向配對。"""
     if batch_size is None:
         batch_size = getattr(router, "batch_size", MAX_BATCH_SIZE)
     if type(batch_size) is not int or not 1 <= batch_size <= MAX_BATCH_SIZE:
         raise ValueError(f"批次大小必須介於 1 到 {MAX_BATCH_SIZE}")
     points = load_all_points(bus_path, bike_path, mrt_path)
+    if formal or any(p.kind == "bike" and ":" in p.source_id for p in points):
+        require_cities(points)
+        if any(p.kind == "bike" and not p.source_id.startswith(("taipei:", "new_taipei:"))
+               for p in points):
+            raise ValueError("請使用網站格式的 YouBike ID，先執行 --export-bikes")
     signature = input_signature(points, batch_size)
     blocks = list(chunks(points, batch_size))
     output = Path(output)
@@ -280,19 +320,27 @@ class WalkingMatrixNotReadyError(RuntimeError):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bus", type=Path, required=True, help="公車站點 id,lon,lat CSV")
-    parser.add_argument("--bike", type=Path, required=True, help="YouBike 站點 id,lon,lat CSV")
-    parser.add_argument("--mrt", type=Path, required=True, help="捷運出口 CSV，需含 id,lon,lat")
-    parser.add_argument("--output", type=Path, required=True, help="輸出 SQLite 檔案")
+    parser.add_argument("--export-bikes", action="store_true", help="只下載並驗證雙北站點")
+    parser.add_argument("--bus", type=Path, help="公車站點 id,lon,lat CSV")
+    parser.add_argument("--bike", type=Path, default=Path("data/matrix-bike.csv"), help="網站雙北站點 CSV")
+    parser.add_argument("--mrt", type=Path, help="捷運出口 CSV，需含 id,lon,lat")
+    parser.add_argument("--output", type=Path, help="輸出 SQLite 檔案")
     parser.add_argument("--valhalla", default="http://127.0.0.1:8002", help="本機 Valhalla HTTP 位址")
     parser.add_argument("--batch-size", type=int, default=MAX_BATCH_SIZE,
                         help=f"每批來源及目的地數（1–{MAX_BATCH_SIZE}）")
     args = parser.parse_args(argv)
     try:
+        if args.export_bikes:
+            points = asyncio.run(export_bikes(args.bike))
+            taipei = sum(p.source_id.startswith("taipei:") for p in points)
+            print(f"{args.bike} 範圍內臺北 {taipei} 站，新北 {len(points)-taipei} 站")
+            return 0
+        if not all((args.bus, args.mrt, args.output)):
+            parser.error("建置需要 --bus、--mrt 和 --output")
         router = ValhallaPedestrianMatrix(args.valhalla, batch_size=args.batch_size)
-        stats = build(args.bus, args.bike, args.mrt, args.output, router,
+        stats = build(args.bus, args.bike, args.mrt, args.output, router, formal=True,
                       progress=lambda done, total: print(f"已完成路由批次 {done}/{total}"))
-    except (OSError, ValueError, RuntimeError, sqlite3.Error) as error:
+    except (OSError, ValueError, RuntimeError, sqlite3.Error, KeyError, TypeError, EOFError) as error:
         print(f"步行矩陣建置失敗：{error}", file=sys.stderr)
         return 1
     print(f"{args.output}：{stats['point_count']} 個點位，{stats['pair_count']} 組有向配對，"

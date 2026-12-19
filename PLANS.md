@@ -169,4 +169,5 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - 直接執行啟動網站.cmd，無前端建置。路網需依 ROUTING.md 建置本機 Valhalla，預設 http://127.0.0.1:8002。未備妥時保留時間估算、顯示缺路網，不繪製替代直線。以現有測試環境設定 PYTHONPATH 含 C:\workspace\trip-deps，執行 python -m unittest discover -s tests -v 和 node --test tests/*.test.mjs。
 - [ ] 實際街道驗收待補。缺少 OSM PBF、Docker、Valhalla 與步行矩陣資料檔。另見 TEST.md 的逐條驗證。
 
-- [ ] 步行矩陣共用網站雙北站點與營運商備援，先測同號站、缺市保留原檔及範圍過濾後缺市禁止建置。
+- [x] 步行矩陣共用網站雙北站點與營運商備援，先測同號站、缺市保留原檔及範圍過濾後缺市禁止建置。
+  - 依 ROUTING.md 第 5 節先以 python build_walking_matrix.py --export-bikes 匯出，再指定獨立資料庫建置。續跑不更新 CSV。使用 C:\workspace\trip-deps 跑 Python 全套及 Node 測試，另以雙北快照驗證匯出、舊單市檔拒收。
