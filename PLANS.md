@@ -174,3 +174,5 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 
 - [x] 新版最快路線站間轉乘半徑改為 1,200 公尺，確認跨格 1,199 與 1,200 公尺可搭，1,201 公尺排除。
   - 同步調整空間網格邊長，站間以直線距離篩選。無需建構，重啟網站後生效。重跑 Python、Node 全套與固定站點抽查，詳見 TEST.md。
+
+- [ ] 步行矩陣 --radius 1200，測試臨界值、跨格、雙向、自身、過遠不發送、斷點續算與不同半徑及全配對拒絕混用。
