@@ -168,3 +168,5 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - 本版以可用班次最早抵達為目標，保留 500 公尺站間轉乘範圍，移除起點站名額與同線只看首班的篩選。比較排除個別路線的解，最多一個方案含單車，最多三個不同方案。依實際站序切分，已抵達按鈕保留剩餘行程並重算。粉紅代表選定路線。
 - 直接執行啟動網站.cmd，無前端建置。路網需依 ROUTING.md 建置本機 Valhalla，預設 http://127.0.0.1:8002。未備妥時保留時間估算、顯示缺路網，不繪製替代直線。以現有測試環境設定 PYTHONPATH 含 C:\workspace\trip-deps，執行 python -m unittest discover -s tests -v 和 node --test tests/*.test.mjs。
 - [ ] 實際街道驗收待補。缺少 OSM PBF、Docker、Valhalla 與步行矩陣資料檔。另見 TEST.md 的逐條驗證。
+
+- [ ] 步行矩陣共用網站雙北站點與營運商備援，先測同號站、缺市保留原檔及範圍過濾後缺市禁止建置。
