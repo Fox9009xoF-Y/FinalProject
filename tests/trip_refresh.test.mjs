@@ -164,9 +164,27 @@ test("捷運與公車以目的站時刻倒數，步行分秒與出口不隨時�
  assert.match(rows[1].textContent,/預計 1 分 0 秒後到站/);
  await s.move(a);
  assert.match(rows[0].textContent,/走 0 分 16 秒/);
- assert.match(rows[1].textContent,/預計 0 分 59 秒後到站/);
- assert.match(rows[2].textContent,/預計 2 分 59 秒後到站/);
+ assert.match(rows[1].textContent,/預計 1 分 0 秒後到站/);
+ assert.match(rows[2].textContent,/預計 3 分 0 秒後到站/);
  for(let i=0;i<60;i++)await s.move(a);
  assert.doesNotMatch(rows[1].textContent,/後到站|已到站|已抵達/);
- assert.match(rows[2].textContent,/預計 1 分 59 秒後到站/);
+ assert.match(rows[2].textContent,/預計 2 分 0 秒後到站/);
+});
+
+test("各站首次保留原秒數，再各自對齊 0 或 5，五秒間保持不動",async t=>{
+ const s=await setup(t,{seconds:65,legs:[
+   {...first,mode:"捷運 G 往松山",end:13},
+   {...second,mode:"公車 18",ride_id:2,depart:15,end:62},
+   {...last,mode:"公車 19",ride_id:3,depart:62,end:65}
+ ]});
+ const values=()=>s.btn("steps").children.map(row=>{
+   const m=row.textContent.match(/預計 (\d+) 分 (\d+) 秒後到站/);
+   return m ? Number(m[1])*60+Number(m[2]) : null;
+ });
+ assert.deepEqual(values(),[13,62,65]);
+ for(const expected of [[13,62,65],[13,60,65],[10,60,65],[10,60,65],[10,60,60],
+    [10,60,60],[10,55,60],[5,55,60],[5,55,60],[5,55,55],[5,55,55],[5,50,55],[null,50,55]]){
+   await s.move(a);
+   assert.deepEqual(values(),expected);
+ }
 });
