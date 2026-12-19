@@ -774,6 +774,36 @@ function isViaStop(leg, next) {
     leg.direction === next.direction && leg.route_id === next.route_id && leg.city === next.city;
 }
 
+function stepInstruction(legs, index, via) {
+  const leg = legs[index], next = legs[index + 1];
+  if (via) return leg.name;
+  const transit = mode => /^(公車|捷運) /.test(mode);
+  const walk = leg.mode === "步行";
+  let text;
+  if (walk) {
+    text = !next && index > 0 ? "抵達" + leg.name : "步行至" + leg.name;
+  } else if (leg.mode === "YouBike") {
+    text = leg.name + "還車";
+  } else if (transit(leg.mode)) {
+    text = leg.name + "下車";
+  } else {
+    text = leg.mode + " → " + leg.name;
+  }
+  if (!next) return text;
+  if (next.mode === "步行") {
+    if (walk) return text;
+    const after = legs[index + 2];
+    const transfer = transit(after?.mode) ? " → 轉乘" + after.mode :
+      after?.mode === "YouBike" ? " → 租借 YouBike" : "";
+    return text + " → 步行至" + next.name + transfer;
+  }
+  if (next.mode === "YouBike") return text + " → 租借 YouBike";
+  if (transit(next.mode)) {
+    return text + (walk ? " → 搭乘" : " → 轉乘") + next.mode;
+  }
+  return text;
+}
+
 function bindRoutePanel(button, panel, resize) {
   button.onclick = () => {
     panel.hidden = !panel.hidden;
@@ -1120,7 +1150,7 @@ function bindTrip(map, onSelect, vehicles = () => []) {
       if (via) row.className = "via-stop";
       else row.value = ++number;
       row.textContent = time.toLocaleTimeString("zh-TW", { hour12:false, hour:"2-digit", minute:"2-digit" }) +
-        "　" + (via ? "" : leg.mode + " → ") + leg.name + detail + (leg.missing ? "（缺路網）" : "");
+        "　" + stepInstruction(current.legs, index, via) + detail + (leg.missing ? "（缺路網）" : "");
       steps.append(row);
     }
     info.textContent = (routes.length === 1 && current.confirmed ? "已選擇此路線，導航中。" : routes[0].original && routes.length > 1 ? "可續走原路線，或切換至重新推薦的路線。" :
