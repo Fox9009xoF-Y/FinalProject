@@ -160,3 +160,5 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - [x] 1219 整合。保留步行矩陣及捷運路網，以最快路線為首，收合轉乘推薦。node --test tests/transition.test.mjs 先因順序錯誤失敗，再整合兩組互斥選點與 API。使用既有依賴，執行 python -m unittest discover -s tests -v 與 node --test tests/*.test.mjs，再以 Chrome 離線模式操作兩種搜尋。無額外編譯。
 
 - [ ] 1219 路線整合驗收。先以 test_trip_choices.py 與 trip_choices.test.mjs 測晚發快車、長秒數、遠站、三方案、路網缺漏與抵達切換，再整合搜尋、圖層、站序及兩個查詢介面。重跑全套與瀏覽器驗證，保留 VERIFY.md。
+
+- [ ] 補驗分段軌跡正反向接合、無連接不畫線及本機 Valhalla Polyline6 回應。手機圖例收合與切換列入瀏覽器檢查。

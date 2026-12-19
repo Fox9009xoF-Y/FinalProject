@@ -47,3 +47,20 @@ class Choices(unittest.TestCase):
             render_routes([route], {}, {}, lambda mode, a, b: [a, B, b])
             self.assertEqual(route["legs"][0]["path"][1], B)
             self.assertFalse(route["missing"])
+
+    def test_connected_track_parts_without_shortcut(self):
+        from backend.trip_shapes import transit_shape
+        bend = (121.52,25.012)
+        self.assertEqual([tuple(p) for p in transit_shape([[A,B],[C,bend,B]],A,C,100)], [A,B,bend,C])
+        self.assertFalse(transit_shape([[A,B],[(121.53,25),C]],A,C,100))
+
+    def test_route_engine_polyline_response(self):
+        from backend.trip_shapes import _road
+        from unittest.mock import patch
+        import io, json
+        encoded = "_izlhA~rlgdF_{geC~ywl@_kwzCn\u0060{nI"
+        from backend.journey import _decode_polyline6
+        points = _decode_polyline6(encoded)
+        data = {"trip":{"legs":[{"shape":encoded}]}}
+        with patch("backend.trip_shapes.urlopen", return_value=io.BytesIO(json.dumps(data).encode())):
+            self.assertEqual(_road("http://127.0.0.1:8002","pedestrian",tuple(points[0]),tuple(points[-1])),points)
