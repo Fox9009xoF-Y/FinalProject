@@ -182,4 +182,5 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
   - 先提交四項失敗測試 7746c69。使用既有 data/walking_times_1200m.sqlite3 唯讀查詢，不需重建。共用有向來源列快取與班次索引，按出口挑選最短步行時間，起終點透過 Valhalla 行人矩陣分批計算，選定路段再取得路網線形。介面顯示來源與秒數，服務故障會標示估算或缺線。
   - 啟動本機 Valhalla（127.0.0.1 連接埠 8002）及啟動網站.cmd，選起終點、搜尋、切換公車方案、按已抵達、切換新推薦。以 /api/trip 的 walking 欄位及 TEST.md 座標複驗。執行 python -B -m unittest discover -s tests -v 及 node --test tests/*.test.mjs。
 
-- [ ] 每 180 秒比對所選行程。先測乘車段資訊、車號及車次鎖定、過期及非乘車略過、下一站轉乘、不同且較快才提示、更換與跳過、清除計時。執行 tests/test_trip_tracking.py 與 tests/trip_tracking.test.mjs，再跑全套。
+- [x] 每 180 秒比對所選行程。先測乘車段資訊、車號及車次鎖定、過期及非乘車略過、下一站轉乘、不同且較快才提示、更換與跳過、清除計時。執行 tests/test_trip_tracking.py 與 tests/trip_tracking.test.mjs，再跑全套。
+  - 班次按市別、路線、方向、位置、時刻或捷運線及終點推估，鎖定公車車號或捷運車次。沿路網保留到下一站的共乘段，依 ready_in 秒後的班次查詢。差異路線須較快且未降級才提示。重新啟動啟動網站.cmd 並重新整理，選擇公車或捷運方案，於乘車期間每三分鐘檢查。

@@ -303,11 +303,13 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
     @app.get("/api/trip")
     async def trip(lon: float = Query(ge=120, le=123), lat: float = Query(ge=24, le=26),
                    to_lon: float = Query(ge=120, le=123), to_lat: float = Query(ge=24, le=26),
-                   departure: datetime | None = None):
+                   departure: datetime | None = None, ready_in: int = Query(0, ge=0, le=3600)):
         now = clock()
         if departure and departure.tzinfo and abs((departure - now).total_seconds()) <= 30:
             now = departure.astimezone(TAIPEI)
         snapshot = cache.snapshot(now)
+        # 車上重算以可下車時刻查班表。即時資料仍以擷取當下判斷有效性。
+        now += timedelta(seconds=ready_in)
 
         def search():
             started = perf_counter()

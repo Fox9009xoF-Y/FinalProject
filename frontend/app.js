@@ -186,7 +186,7 @@ function projectToTrack(point, coordinates) {
     const segmentLength = Math.sqrt(lengthSq);
     const separation = Math.hypot(px - dx * fraction, py - dy * fraction);
     if (!best || separation < best.separation) {
-      best = { coordinate, separation, distanceAlong: distanceAlong + segmentLength * fraction };
+      best = { coordinate, separation, nextVertex:i, distanceAlong: distanceAlong + segmentLength * fraction };
     }
     distanceAlong += segmentLength;
   }
@@ -596,7 +596,7 @@ function formatJourneyDuration(seconds) {
 function remainingOptions(route, fresh) {
   const [reached, ...tail] = route.legs;
   if (!tail.length) return [];
-  const legs = tail.map(l => ({ ...l, end: l.end - reached.end }));
+  const legs = tail.map(l => ({ ...l, end: l.end - reached.end, ...(l.depart == null ? {} : {depart:l.depart-reached.end}) }));
   const old = { legs, degraded: route.degraded, seconds: legs.at(-1).end, original: true, missing: legs.filter(l => l.missing).length };
   const key = r => JSON.stringify(r.legs.map(l => [l.mode.split(" 往")[0], l.name, l.point, l.path]));
   const next = fresh[0];
@@ -605,7 +605,85 @@ function remainingOptions(route, fresh) {
   return [old, next];
 }
 
-function bindTrip(map, onSelect) {
+function watchTrip(tick, start = setInterval, stop = clearInterval) {
+  const id = start(tick, 180000);
+  return () => stop(id);
+}
+
+function shiftLeg(leg, delta) {
+  const shifted = {...leg, end:leg.end + delta};
+  if (leg.depart != null) shifted.depart = leg.depart + delta;
+  return shifted;
+}
+
+// 候車與非大眾運輸不做定位。每次上車各有獨立的識別碼，避免換車時沿用前一班。
+function currentRide(route, elapsed) {
+  const leg = route.legs.find(l => elapsed < l.end);
+  return leg && leg.depart <= elapsed && /^(公車|捷運) /.test(leg.mode) ? leg : null;
+}
+
+function locateRide(route, elapsed, now, features, locks) {
+  const ride = currentRide(route, elapsed);
+  if (!ride) return null;
+  const bus = ride.mode.startsWith("公車 ");
+  const [,line,terminal] = ride.mode.match(/^捷運 (\S+) 往(.+)$/) || [];
+  const id = ride.ride_id;
+  const lock = locks.get(id);
+  const candidates = [];
+  for (const f of features) {
+    const p = f.properties;
+    const key = bus ? f.id : p.train_number;
+    if (!key || (lock && key !== lock.key)) continue;
+    if (bus ? (!p.vehicle_id || !String(key).startsWith(ride.city + ":") ||
+        p.route_id !== ride.route_id || p.direction !== ride.direction)
+      : (!line || p.line_id !== line || p.terminal !== terminal)) continue;
+    const age = (now - Date.parse(bus ? p.located_at : p.updated_at)) / 1000;
+    if (!(age >= -5 && age <= 90)) continue;
+    const point = f.geometry.coordinates;
+    let match;
+    for (const [i,l] of route.legs.entries()) {
+      if (l.ride_id !== id || l.mode !== ride.mode || (lock && i < lock.index)) continue;
+      const pos = projectToTrack(point,l.path);
+      if (!pos || pos.separation > (bus ? 100 : 160)) continue;
+      const length = l.path.reduce((n,pt,j) => j ? n + trackSegmentLength(l.path[j-1],pt) : 0,0);
+      if (!length) continue;
+      const wait = Math.max(0,Math.round((l.end-l.depart)*(1-pos.distanceAlong/length)));
+      const drift = Math.abs(l.end-wait - (elapsed - (bus ? age : 0)));
+      if (!lock && drift > 90) continue;
+      const score = pos.separation + drift * .7;
+      if (!match || score < match.score) match = {key,i,pos,wait,score};
+    }
+    if (match) candidates.push(match);
+  }
+  candidates.sort((a,b) => a.score-b.score);
+  const best = candidates[0];
+  if (!best || (candidates[1] && candidates[1].score-best.score < 15)) return null;
+  const {i,pos,wait,key} = best;
+  locks.set(id,{key,index:i});
+  const segment = route.legs[i];
+  const prefix = wait ? [{...segment,depart:0,end:wait,board:pos.coordinate,
+    path:[pos.coordinate,...segment.path.slice(pos.nextVertex)]}] : [];
+  const tail = route.legs.slice(i+1).map(l=>shiftLeg(l,wait-segment.end));
+  const legs = [...prefix,...tail];
+  const original = {...route,original:true,legs,seconds:route.seconds+wait-segment.end,
+    missing:legs.filter(l=>l.missing).length};
+  return {stop:segment.point,point:pos.coordinate,wait,prefix,original,key,id};
+}
+
+function fasterOption(location, fresh) {
+  const {original,wait,prefix} = location;
+  if (!fresh || fresh.degraded || fresh.seconds + wait >= original.seconds) return null;
+  const legs = [...prefix,...fresh.legs.map(l=>shiftLeg(l,wait))];
+  const signature = steps => JSON.stringify(steps.map(l=>[l.mode,l.route_id,l.direction,l.name,l.point]));
+  if (signature(legs) === signature(original.legs)) return null;
+  // 新建議從下一站重新編號，和正在搭的這一班分開。
+  for (const leg of legs.slice(prefix.length)) {
+    if (leg.ride_id != null) leg.ride_id = "next:" + leg.ride_id;
+  }
+  return {...fresh,legs,seconds:fresh.seconds+wait};
+}
+
+function bindTrip(map, onSelect, vehicles = () => []) {
   const element = id => document.getElementById("trip-" + id);
   const picks = [element("start"), element("end")];
   const search = element("search"), clear = element("clear"), info = element("info");
@@ -613,6 +691,68 @@ function bindTrip(map, onSelect) {
   const points = [null, null], markers = [];
   const colors = ["#ff68bd", "#65e1ff", "#ffda78"];
   let picking = null, revision = 0, timer, routes = [], active = 0, epoch, busy = false;
+  const offer = element("offer");
+  const locks = new Map();
+  let cancelWatch, checking = false, selection = 0;
+  function position() {
+    const route = routes[active];
+    const now = Date.now();
+    const elapsed = (now-epoch)/1000;
+    const ride = currentRide(route,elapsed);
+    if (!ride) return null;
+    return locateRide(route,elapsed,now,vehicles(ride),locks);
+  }
+  function decide(index) {
+    if (busy || !routes[index]) return;
+    if (offer.hidden) {
+      if (active !== index) locks.clear();
+      choose(index);
+      return;
+    }
+    offer.hidden = true;
+    routes = [routes[index]];
+    choose(0,true);
+    info.textContent = index ? "已更換路線。" : "繼續原路線。";
+  }
+  element("switch").onclick = () => decide(1);
+  element("skip").onclick = () => decide(0);
+  async function recheck() {
+    if (busy || checking || !routes.length) return;
+    if (!offer.hidden) decide(0);
+    const time = Date.now();
+    const ride = currentRide(routes[active],(time-epoch)/1000);
+    if (!ride) return;
+    const here = position();
+    if (!here) {
+      info.textContent = "無法確認目前班次的位置，保留原路線，3 分鐘後再檢查。";
+      return;
+    }
+    if (!here.original.legs.length || here.wait > 3600) return;
+    const selected = selection;
+    checking = true;
+    const query = new URLSearchParams({lon:here.stop[0], lat:here.stop[1], to_lon:points[1][0],
+      to_lat:points[1][1], departure:new Date(time).toISOString(), ready_in:here.wait});
+    try {
+      const result = await getJson("/api/trip?" + query);
+      if (selected !== selection || busy) return;
+      const faster = fasterOption(here,result.options[0]);
+      if (!faster || time + faster.legs[0].end*1000 <= Date.now()) {
+        info.textContent = "本次檢查已完成，繼續原路線。";
+        return;
+      }
+      points[0] = here.point;
+      epoch = time;
+      routes = [here.original,faster];
+      offer.hidden = false;
+      const saving = here.original.seconds - faster.seconds;
+      element("saving").textContent = "預計省下 " + (saving < 60 ? saving+" 秒" : Math.floor(saving/60)+" 分鐘");
+      choose(0,true);
+    } catch {
+      if (selected === selection) info.textContent = "即時重算失敗，保留原路線，3 分鐘後再檢查。";
+    } finally {
+      if (selected === selection) checking = false;
+    }
+  }
   map.addSource("journey", { type: "geojson", data: EMPTY });
   map.addLayer({ id: "trip-dim", type: "background", paint: {
     "background-color": "#050914", "background-opacity": 0 } });
@@ -666,7 +806,7 @@ function bindTrip(map, onSelect) {
       badge.className = "trip-badge";
       badge.style.setProperty("--route-color", color);
       badge.textContent = code(i) + " · " + minutes(route);
-      badge.onclick = e => { e.stopPropagation(); if (!busy) choose(i); };
+      badge.onclick = e => { e.stopPropagation(); if (!busy) decide(i); };
       const anchor = trail.length ? trail[Math.floor(trail.length * (i + 1) / (routes.length + 1))] : route.legs[0].point;
       const marker = new window.maplibregl.Marker({element:badge, offset:[0, (i - 1) * 32]})
         .setLngLat(anchor).addTo(map);
@@ -697,6 +837,12 @@ function bindTrip(map, onSelect) {
   }
   function reset() {
     revision++;
+    selection++;
+    cancelWatch?.();
+    cancelWatch = null;
+    locks.clear();
+    offer.hidden = true;
+    checking = false;
     busy = false;
     routes = [];
     clearInterval(timer);
@@ -707,6 +853,9 @@ function bindTrip(map, onSelect) {
     draw();
   }
   function choose(i, fit = false) {
+    selection++;
+    checking = false;
+    if (!cancelWatch) cancelWatch = watchTrip(recheck);
     active = i;
     const current = routes[i];
     list.replaceChildren();
@@ -721,7 +870,7 @@ function bindTrip(map, onSelect) {
       const heading = document.createElement("strong");
       heading.textContent = code(j) + "　" + title + " · " + minutes(r);
       button.append(heading, document.createTextNode(modes.join(" → ") || "全程步行"));
-      button.onclick = () => { if (!busy) choose(j); };
+      button.onclick = () => { if (!busy) decide(j); };
       list.append(button);
     });
     const steps = element("steps");
@@ -745,6 +894,9 @@ function bindTrip(map, onSelect) {
     arrived.disabled = busy;
     element("next").textContent = "下一站 → " + current.legs[0].name;
     function update() {
+      // 以既有即時資料在上車時鎖定班次，不增加輪詢流量。
+      const ride = currentRide(current,(Date.now()-epoch)/1000);
+      if (ride && !locks.has(ride.ride_id)) position();
       element("time").textContent = "剩 " + Math.max(0,Math.ceil((current.seconds - (Date.now()-epoch)/1000)/60)) + " 分";
     }
     clearInterval(timer);
@@ -1274,6 +1426,14 @@ function startDashboard() {
           ui["journey-summary"].replaceChildren();
           state.journeyRoute = EMPTY;
           paintMap();
+        }, ride => {
+          if (state.replayStamp !== null) return [];
+          if (ride.mode.startsWith("公車 ")) {
+            return state.snapshot?.source_status?.bus_vehicles?.stale ? [] :
+              state.snapshot?.bus_vehicles?.features ?? [];
+          }
+          const elapsed = trainSnapshot.elapsed + (performance.now()-scheduleReceived)/1000;
+          return trainPositions(trainSnapshot,elapsed).features.filter(f => f.properties.train_number);
         });
         map.on("click", event => {
           if (journeyPickTarget) {
@@ -1365,7 +1525,7 @@ function startDashboard() {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures,
+  module.exports = { bindTrip, watchTrip, locateRide, fasterOption, bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures,
     bindPointLayers, bindMetroView, metroFitPadding, vehicleDetails, arrivalDetails, pointSourceData,
     addMapLayers, mapHits, updateMetroStationStyle, scheduleView, trainPositions, keepMissingTrains,
     prepareMetroTrainTracks, bindCrowdingEmbed, selectVehicleRoute };

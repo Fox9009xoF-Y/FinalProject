@@ -91,7 +91,8 @@ def render_routes(routes, mrt, buses, router=road):
         jobs = {key: pool.submit(router, *key) for key in requests}
     for route in routes:
         steps = []
-        for leg in route["legs"]:
+        for ride_id, leg in enumerate(route["legs"]):
+            depart = leg.get("departure")
             mode = leg["mode"]
             start, end = leg["path"][0], leg["path"][-1]
             if mode == "步行" and start == end and len(route["legs"]) > 1:
@@ -110,6 +111,12 @@ def render_routes(routes, mrt, buses, router=road):
                     path = (job.result() or []) if job else []
                 details = {key: leg[key] for key in ("walk_seconds", "walk_source", "origin_id", "destination_id")
                            if key in leg}
+                if depart is not None:
+                    details.update(ride_id=ride_id, board=start, depart=depart)
+                    for key in ("city", "direction", "route_id"):
+                        if key in leg:
+                            details[key] = leg[key]
+                    depart = seconds
                 steps.append({**details, "name": name, "mode": mode, "end": seconds, "point": point,
                               "path": path, "missing": not path and distance_m(start, point) > 1})
                 start = point

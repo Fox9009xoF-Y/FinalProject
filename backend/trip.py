@@ -46,7 +46,7 @@ def services(snapshot, schedule, positions, now):
             eta = row.get("adjusted_eta_seconds", row["eta_seconds"])
             departure = ceil(eta - age) if eta is not None else None
             routes[key].append((row["sequence"], props["name"], point, departure, row["route_name"]))
-    for (city, _, direction), route in routes.items():
+    for (city, route_id, direction), route in routes.items():
         route.sort(key=lambda item: item[0])
         # 各站倒數可能分屬不同車輛，僅用上車站的倒數，沿站序推算行車時間。
         stops = []
@@ -54,7 +54,7 @@ def services(snapshot, schedule, positions, now):
         for _, name, point, departure, label in route:
             if stops:
                 offset += 15 + ceil(metres(stops[-1][1], point) * 1.2 / 6)
-            stops.append((name, point, offset, departure, city, direction))
+            stops.append((name, point, offset, departure, city, direction, route_id))
         rides.append((None, "公車 " + label, stops))
 
     for feature in snapshot["youbike"]["features"]:
@@ -249,6 +249,8 @@ def plan(start, end, buses, metro, bikes, rides, *, walking=None, prepared=None,
                         ride["via"] = via.copy()
                         if kind == "bus" and len(stops[index]) >= 6:
                             ride["city"], ride["direction"] = stops[index][4:6]
+                            if len(stops[index]) > 6:
+                                ride["route_id"] = stops[index][6]
                         offer(("off", "", dest), arrival, path + [ride])
     if best == float("inf"):
         return None
