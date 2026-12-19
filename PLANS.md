@@ -199,3 +199,5 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - [x] 增補實機前回歸，禁止將同車的下游 ETA 當成另一班快車；捷運站間重算使用站序；途中第一站保留第二站轉乘建議，過站撤銷。
 
 - [x] 補六站驗收程式整合測試，實際套用 render_routes、驗證最終站名與時間欄位及 API 輸入。
+
+- [ ] 以公車 22 驗收發現的 25 秒差距補測，提示與地圖比較顯示分秒，途中保留精度，再執行兩套測試。

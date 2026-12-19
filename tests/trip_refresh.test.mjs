@@ -79,3 +79,9 @@ test("第二站下車提示通過第一站不失效，站數更新，過站才�
  await s.move([121.525,25]);
  assert.ok(s.btn("offer").hidden);
 });
+
+test("即時差距僅 25 秒，顯示兩條路線的分秒與節省時間",async t=>{
+ const s=await setup(t);
+ await s.cycle({...result,original:{...original,seconds:506},alternative:{...alternative,seconds:481},saving:25});
+ assert.match(s.btn("saving").textContent,/8 分 26 秒.*8 分 1 秒.*25 秒/s);
+});
