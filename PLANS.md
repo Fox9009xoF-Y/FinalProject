@@ -158,3 +158,26 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - [x] 即時轉乘：測試同名站、轉車、借還及步行，將快取與捷運班表接到 /api/trip，以最早抵達時間搜尋。啟動網站後點選起終點及搜尋，檢查路線、白點與倒數。
 
 - [x] 1219 整合。保留步行矩陣及捷運路網，以最快路線為首，收合轉乘推薦。node --test tests/transition.test.mjs 先因順序錯誤失敗，再整合兩組互斥選點與 API。使用既有依賴，執行 python -m unittest discover -s tests -v 與 node --test tests/*.test.mjs，再以 Chrome 離線模式操作兩種搜尋。無額外編譯。
+
+- [x] 1219 路線整合驗收。先以 test_trip_choices.py 與 trip_choices.test.mjs 測晚發快車、長秒數、遠站、三方案、路網缺漏與抵達切換，再整合搜尋、圖層、站序及兩個查詢介面。重跑全套與瀏覽器驗證，保留 VERIFY.md。
+
+- [x] 補驗分段軌跡正反向接合、無連接不畫線及本機 Valhalla Polyline6 回應。手機圖例收合與切換列入瀏覽器檢查。
+
+- [x] 佳和公園到中正紀念堂的固定資料出現兩組沿相同橘線搭乘的候選。補測同線不同列車終點的去重與替代路線。
+
+- 本版以可用班次最早抵達為目標，保留 500 公尺站間轉乘範圍，移除起點站名額與同線只看首班的篩選。比較排除個別路線的解，最多一個方案含單車，最多三個不同方案。依實際站序切分，已抵達按鈕保留剩餘行程並重算。粉紅代表選定路線。
+- 直接執行啟動網站.cmd，無前端建置。路網需依 ROUTING.md 建置本機 Valhalla，預設 http://127.0.0.1:8002。未備妥時保留時間估算、顯示缺路網，不繪製替代直線。以現有測試環境設定 PYTHONPATH 含 C:\workspace\trip-deps，執行 python -m unittest discover -s tests -v 和 node --test tests/*.test.mjs。
+- [ ] 實際街道驗收待補。缺少 OSM PBF、Docker、Valhalla 與步行矩陣資料檔。另見 TEST.md 的逐條驗證。
+
+- [x] 步行矩陣共用網站雙北站點與營運商備援，先測同號站、缺市保留原檔及範圍過濾後缺市禁止建置。
+  - 依 ROUTING.md 第 5 節先以 python build_walking_matrix.py --export-bikes 匯出，再指定獨立資料庫建置。續跑不更新 CSV。使用 C:\workspace\trip-deps 跑 Python 全套及 Node 測試，另以雙北快照驗證匯出、舊單市檔拒收。
+
+- [x] 新版最快路線站間轉乘半徑改為 1,200 公尺，確認跨格 1,199 與 1,200 公尺可搭，1,201 公尺排除。
+  - 同步調整空間網格邊長，站間以直線距離篩選。無需建構，重啟網站後生效。重跑 Python、Node 全套與固定站點抽查，詳見 TEST.md。
+
+- [x] 步行矩陣 --radius 1200，測試臨界值、跨格、雙向、自身、過遠不發送、斷點續算與不同半徑及全配對拒絕混用。
+  - 依 ROUTING.md 第 5 節建置與續跑。按照網站距離公式分格，每批單一來源搭配最多 20 站。以全套 Python、Node、現有 CSV 及模擬路由驗證。
+
+- [x] 步行矩陣接入 /api/trip。先測唯讀性、方向、查無路徑、最低秒數出口、任意點雙向即時計算、錯過班次及三組推薦。用已完成資料庫驗證初搜、抵達後搜尋、地圖沿路網及延遲。
+  - 先提交四項失敗測試 7746c69。使用既有 data/walking_times_1200m.sqlite3 唯讀查詢，不需重建。共用有向來源列快取與班次索引，按出口挑選最短步行時間，起終點透過 Valhalla 行人矩陣分批計算，選定路段再取得路網線形。介面顯示來源與秒數，服務故障會標示估算或缺線。
+  - 啟動本機 Valhalla（127.0.0.1 連接埠 8002）及啟動網站.cmd，選起終點、搜尋、切換公車方案、按已抵達、切換新推薦。以 /api/trip 的 walking 欄位及 TEST.md 座標複驗。執行 python -B -m unittest discover -s tests -v 及 node --test tests/*.test.mjs。
