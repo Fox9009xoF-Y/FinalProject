@@ -1,0 +1,69 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import app from "../frontend/app.js";
+const a=[121.5,25],b=[121.51,25],c=[121.52,25],d=[121.53,25];
+const first={mode:"公車 1",name:"乙",ride_id:1,depart:0,end:600,point:b,board:a,path:[a,b],
+  route_id:"52",city:"taipei",direction:"0"};
+const second={...first,name:"丙",point:c,board:b,path:[b,c],depart:600,end:900};
+const last={...first,name:"丁",point:d,board:c,path:[c,d],depart:900,end:1200};
+const route={seconds:1200,legs:[first,second,last]};
+const original={seconds:2400,legs:[first,{...second,end:1800},{...last,end:2400}]};
+const alternative={seconds:1500,legs:[first,{mode:"步行",name:"捷運站",point:c,path:[b,c],walk_seconds:180,end:930},
+ {...last,ride_id:3,mode:"捷運 O 往迴龍",depart:1000,end:1500}]};
+const result={original,alternative,alight:1,saving:900,estimated:true};
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+async function setup(t,initial=route) {
+ const nodes={},timers=new Map(),requests=[],sources={};
+ const el=()=>({style:{setProperty(){}},setAttribute(){},children:[],append(...v){this.children.push(...v)},replaceChildren(...v){this.children=v}});
+ const get=id=>nodes[id]??=el(), btn=id=>get("trip-"+id);
+ class Marker {setLngLat(){return this} addTo(){return this} remove(){}}
+ class Bounds {extend(){}}
+ const map={addSource(){},addLayer(){},moveLayer(){},resize(){},fitBounds(){},getCanvas:el,
+  getSource:id=>({setData:d=>sources[id]=d.features}),getContainer:()=>({clientWidth:375,clientHeight:670})};
+ let clock=Date.parse("2026-12-19T10:00:00+08:00"),answer=result,pt=a;
+ t.mock.method(Date,"now",()=>clock);
+ for(const [key,value] of Object.entries({document:{getElementById:get,createElement:el,createTextNode:s=>s},
+   window:{maplibregl:{Marker,LngLatBounds:Bounds}},setInterval:(fn,n)=>{assert.ok(!timers.has(n));timers.set(n,fn);return n},
+   clearInterval:n=>timers.delete(n),fetch:async (url,opts)=>{
+    requests.push([url,opts]);return {ok:true,json:async()=>opts.method==="POST"?answer:{options:[initial]}};
+   }})){
+   const old=globalThis[key];globalThis[key]=value;t.after(()=>{if(old===undefined)delete globalThis[key];else globalThis[key]=old;});
+ }
+ const pick=app.bindTrip(map,()=>{},()=>[{id:"taipei:Z",geometry:{coordinates:pt},properties:{
+  vehicle_id:"Z",route_id:"52",direction:"0",located_at:new Date(clock).toISOString()}}]);
+ const click=id=>btn(id).onclick();
+ click("start");for(const p of [a,d])pick({lngLat:{toArray:()=>p}});
+ click("search");await flush();
+ return {btn,click,requests,timers,sources,
+  async cycle(r=result,seconds=180){clock+=seconds*1000;answer=r;pt=[121.505,25];await timers.get(180000)();await flush()},
+  async move(p){pt=p;clock+=1000;timers.get(1000)();await flush()}};
+}
+test("40 分對 25 分，顯示下車時機、轉乘方式及節省，跳過保留更新值且不重複",async t=>{
+ const s=await setup(t);await s.cycle();
+ assert.equal(s.requests[1][1].method,"POST");
+ assert.match(s.btn("saving").textContent,/40.*25.*15/s);
+ assert.match(s.btn("directions").textContent,/乙.*步行.*3.*捷運 O.*迴龍/s);
+ assert.ok(s.sources.journey.some(f=>f.properties.transfer));
+ s.click("skip");assert.match(s.btn("time").textContent,/40/);
+ await s.cycle();assert.ok(s.btn("offer").hidden);
+ await s.cycle({...result,alternative:{...alternative,seconds:1200},saving:1200});
+ assert.equal(s.btn("offer").hidden,false);
+});
+test("沒有替代也更新，換線前保持原線，接受後使用新班次",async t=>{
+ const s=await setup(t);await s.cycle({...result,alternative:null});
+ assert.match(s.btn("time").textContent,/40/);assert.ok(s.btn("offer").hidden);
+ await s.cycle();assert.match(s.btn("time").textContent,/40/);
+ s.click("switch");assert.match(s.btn("time").textContent,/25/);
+ assert.equal(s.btn("next").textContent,"下一站 → 乙");
+ await s.move(b);assert.equal(s.btn("next").textContent,"下一站 → 捷運站");
+});
+test("過站立即撤銷，不用倒數認定下車，重搜與清除不殘留計時",async t=>{
+ const s=await setup(t);await s.cycle(result,1300);
+ assert.equal(s.btn("offer").hidden,false);
+ await s.move([121.514,25]);assert.ok(s.btn("offer").hidden);
+ s.click("search");await flush();s.click("clear");assert.equal(s.timers.size,0);
+});
+for(const mode of ["步行","YouBike"])test(mode+" 不觸發重算",async t=>{
+ const s=await setup(t,{seconds:1200,legs:[{mode,name:"丁",point:d,path:[a,d],end:1200}]});
+ await s.cycle();assert.equal(s.requests.length,1);
+});
