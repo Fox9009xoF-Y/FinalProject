@@ -63,6 +63,7 @@ class RefreshLeg(BaseModel):
 
 
 class RefreshRequest(BaseModel):
+    position: tuple[float,float] | None = None
     vehicle: str = Field(min_length=1,max_length=100)
     destination: tuple[float,float]
     legs: list[RefreshLeg] = Field(min_length=1,max_length=500)
@@ -326,6 +327,10 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
         records = arrival_cache.records(now)
         steps = [leg.model_dump(exclude_none=True) for leg in request.legs]
         first = steps[0]
+        if not first.get("board") or first.get("ride_id") is None or not first["mode"].startswith(("公車 ","捷運 ")):
+            raise HTTPException(status_code=422,detail="需要目前乘車的站序")
+        if request.position:
+            first["live_position"] = request.position
         speed = None
         if first["mode"].startswith("公車 "):
             for k, _, _, _, value in cache.history.gps_intervals(now):

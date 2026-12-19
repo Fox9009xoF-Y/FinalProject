@@ -911,7 +911,7 @@ function bindTrip(map, onSelect, vehicles = () => []) {
         }
       } else dismissed=null;
       choose(0,!offer.hidden);
-      info.textContent="已按最新交通資料更新。"+(result.estimated?"部分路段採站間或班表估算。":"");
+      info.textContent=result.status || "已按最新交通資料更新。"+(result.estimated?"部分路段採站間或班表估算。":"");
     } catch (e) {
       if (selected===selection) {
         if (!offer.hidden) decide(0);
@@ -1157,6 +1157,18 @@ function bindTrip(map, onSelect, vehicles = () => []) {
     const origin = [...reached.point];
     for (const leg of route.legs.slice(0,index+1)) remember(leg.path);
     points[0] = origin;
+    if (pendingOffer && index+1<pendingOffer.alight) {
+      const passed=index+1;
+      routes=routes.map(r=>({...r,legs:r.legs.slice(passed).map(l=>shiftLeg(l,-reached.end)),
+        seconds:r.seconds-reached.end}));
+      pendingOffer.alight-=passed;
+      epoch=Date.now();
+      element("directions").textContent=transferText(routes[1],pendingOffer.alight);
+      element("saving").textContent="原路線剩餘 "+minutes(routes[0])+"鐘\n新路線剩餘 "+minutes(routes[1])+
+        "鐘\n預計節省 "+Math.floor(pendingOffer.saving/60)+" 分鐘";
+      choose(0);
+      return;
+    }
     const tail = remainingOptions(previous, []);
     reset(tail.length ? "advance" : "finish");
     select(null);

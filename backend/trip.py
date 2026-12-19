@@ -225,9 +225,10 @@ def plan(start, end, buses, metro, bikes, rides, *, walking=None, prepared=None,
                             approach(next_kind, target, dest, point, at, path)
         elif kind == "bike":
             # 較早的租借點若已能騎到此處，直接從該點騎往任意還車站都不會更慢。
-            if bike_costs is None and any(t + ceil(metres(p, point) * 1.25 / 4.2) <= at for t, p in bike_starts):
+            if any(not revised and t + ceil(metres(p, point) * 1.25 / 4.2) <= at
+                   for t, p, revised in bike_starts) and not any(src==point for src,_ in bike_costs or ()):
                 continue
-            bike_starts.append((at, point))
+            bike_starts.append((at, point, any(src==point for src,_ in bike_costs or ())))
             for target, dest in returns:
                 if dest == point:
                     continue
@@ -239,6 +240,12 @@ def plan(start, end, buses, metro, bikes, rides, *, walking=None, prepared=None,
             for departure, mode, index, stops in boarding[key]:
                 if departure >= best:
                     break
+                # 延誤中的同車下游倒數不是另一班可以超車的班次。
+                if (onboard and len(path)>=2 and path[-2].get("aboard") and
+                        mode==path[-2]["mode"] and point==tuple(path[-2]["point"]) and
+                        (kind=="metro" or tuple(stops[index][4:7])==tuple(
+                            path[-2].get(k) for k in ("city","direction","route_id")))):
+                    continue
                 if departure < at or route_family(mode) in excluded:
                     continue
                 coords = [point]
