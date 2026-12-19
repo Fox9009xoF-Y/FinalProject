@@ -642,7 +642,7 @@ function locateRide(route, elapsed, now, features, locks) {
     const point = f.geometry.coordinates;
     let match;
     for (const [i,l] of route.legs.entries()) {
-      if (l.ride_id !== id || l.mode !== ride.mode || (lock && i < lock.index)) continue;
+      if (l.ride_id !== id || l.mode !== ride.mode || (lock?.route === route && i < lock.index)) continue;
       const pos = projectToTrack(point,l.path);
       if (!pos || pos.separation > (bus ? 100 : 160)) continue;
       const length = l.path.reduce((n,pt,j) => j ? n + trackSegmentLength(l.path[j-1],pt) : 0,0);
@@ -659,9 +659,16 @@ function locateRide(route, elapsed, now, features, locks) {
   const best = candidates[0];
   if (!best || (candidates[1] && candidates[1].score-best.score < 15)) return null;
   const {i,pos,wait,key} = best;
-  locks.set(id,{key,index:i});
+  locks.set(id,{key,index:i,route});
   const segment = route.legs[i];
-  const prefix = wait ? [{...segment,depart:0,end:wait,board:pos.coordinate,
+  // 站間裁短後的起點不能當成下車站，只有真正的停靠站可直接轉乘。
+  if (!segment.inMotion && pos.distanceAlong <= 12 && segment.board) {
+    const legs = route.legs.slice(i).map(l=>shiftLeg(l,-segment.depart));
+    return {stop:segment.board,point:segment.board,wait:0,prefix:[],key,id,
+      original:{...route,original:true,legs,seconds:route.seconds-segment.depart,
+        missing:legs.filter(l=>l.missing).length}};
+  }
+  const prefix = wait ? [{...segment,inMotion:true,depart:0,end:wait,board:pos.coordinate,
     path:[pos.coordinate,...segment.path.slice(pos.nextVertex)]}] : [];
   const tail = route.legs.slice(i+1).map(l=>shiftLeg(l,wait-segment.end));
   const legs = [...prefix,...tail];
@@ -907,6 +914,7 @@ function bindTrip(map, onSelect, vehicles = () => []) {
   }
   async function run(previous = null) {
     const request = ++revision;
+    if (!cancelWatch) cancelWatch = watchTrip(recheck);
     busy = search.disabled = arrived.disabled = true;
     epoch = Date.now();
     info.textContent = previous ? "已抵達，正在重新計算…" : "正在比較各種路線…";
@@ -920,6 +928,7 @@ function bindTrip(map, onSelect, vehicles = () => []) {
     } catch (error) {
       if (revision !== request) return;
       if (previous) choose(0,true);
+      else { cancelWatch?.(); cancelWatch = null; }
       info.textContent = (previous ? "已保留原路線。重算失敗，" : "") + error.message;
     } finally {
       if (revision === request) busy = arrived.disabled = search.disabled = false;
