@@ -155,4 +155,6 @@ $travelCsv = Get-ChildItem -LiteralPath '捷運資料' -File -Filter '*1150830*.
 python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.json'
 ```
 
-- [ ] 整合 1219 最快路線與 1217 轉乘推薦。先執行 node --test tests/transition.test.mjs 驗證排序、收合及選點互斥，再跑全部 Python 與 Node 測試。
+- [x] 即時轉乘：測試同名站、轉車、借還及步行，將快取與捷運班表接到 /api/trip，以最早抵達時間搜尋。啟動網站後點選起終點及搜尋，檢查路線、白點與倒數。
+
+- [x] 1219 整合。保留步行矩陣及捷運路網，以最快路線為首，收合轉乘推薦。node --test tests/transition.test.mjs 先因順序錯誤失敗，再整合兩組互斥選點與 API。使用既有依賴，執行 python -m unittest discover -s tests -v 與 node --test tests/*.test.mjs，再以 Chrome 離線模式操作兩種搜尋。無額外編譯。

@@ -27,6 +27,7 @@ from .mrt_openfun import (
 from .journey import plan_journey
 from .routing_engine import ARRIVAL_GPS_MAX_AGE, POLL_INTERVAL_SECONDS, TrafficHistory, advise, collection
 from import_mrt_timetable import station_sequences
+from .trip import plan, services
 from .walking_matrix import WalkingMatrixNotReadyError, WalkingTimeMatrix
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -294,6 +295,21 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
     @app.get("/api/live")
     async def live():
         return cache.snapshot(clock())
+
+    @app.get("/api/trip")
+    async def trip(lon: float = Query(ge=120, le=123), lat: float = Query(ge=24, le=26),
+                   to_lon: float = Query(ge=120, le=123), to_lat: float = Query(ge=24, le=26),
+                   departure: datetime | None = None):
+        now = clock()
+        if departure and departure.tzinfo and abs((departure - now).total_seconds()) <= 30:
+            now = departure.astimezone(TAIPEI)
+        snapshot = cache.snapshot(now)
+
+        def search():
+            inputs = services(snapshot, mrt_schedule, station_positions, now)
+            return {**plan((lon, lat), (to_lon, to_lat), *inputs), "departure": now.isoformat()}
+
+        return await asyncio.to_thread(search)
 
     @app.get("/api/walking-time")
     async def walking_time(origin_id: str = Query(min_length=1, max_length=255),

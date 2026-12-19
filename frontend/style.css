@@ -96,3 +96,16 @@ dd { margin: 0; }
   .sidebar { border-right: 0; border-top: 1px solid var(--stroke); grid-row: 2; }
   .map-legend { max-height: max(2.5rem, calc(100% - 9rem)); }
 }
+
+.trip-map { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.trip-map .map-panel { flex: 1; }
+.trip-picks { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; }
+.trip-picks button { font-size: .88rem; }
+#trip-info { margin-top: .55rem; }
+#trip-steps { padding-left: 1.4rem; margin: .5rem 0 0; font-size: .86rem; }
+#trip-steps li { margin-top: .32rem; }
+#trip-steps li::marker { color: var(--accent); }
+#trip-banner { display: flex; justify-content: center; align-items: center; gap: .8rem;
+  padding: .48rem .85rem; background: #14282a; border-bottom: 1px solid #345454; }
+#trip-time { flex: none; color: var(--accent); font-size: 1.12rem; }
+#trip-next { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

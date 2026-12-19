@@ -194,7 +194,9 @@ def stop_positions(payload):
             location_id = str(row.get("stopLocationId") or "0")
             if location_id == "0":
                 location_id = f"stop:{stop_id}"
-            stops.append((stop_id, route_id, direction, location_id, name, coordinates))
+            sequence = str(row.get("seqNo", ""))
+            stops.append((stop_id, route_id, direction, location_id, name, coordinates,
+                          int(sequence) if sequence.isdecimal() else None))
     if not stops:
         raise ValueError("公車來源沒有有效站牌")
     return stops
@@ -214,7 +216,8 @@ def map_stops(stops, rows, names, city):
 
     locations = {}
     services = {}
-    for stop_id, route_id, direction, location_id, name, coordinates in stops:
+    sequences = {}
+    for stop_id, route_id, direction, location_id, name, coordinates, sequence in stops:
         if location_id not in locations:
             locations[location_id] = point_feature(f"{city}:{location_id}", coordinates, name=name)
             services[location_id] = {}
@@ -226,9 +229,12 @@ def map_stops(stops, rows, names, city):
             (seconds >= 0 and (arrivals[service] < 0 or seconds < arrivals[service])))
         ):
             arrivals[service] = seconds
+            sequences[location_id, service] = sequence
     for location_id, feature in locations.items():
         feature["properties"]["arrivals"] = [
             {"route_name": names.get(route_id, route_id), "direction": direction,
+             **({"route_id": route_id, "sequence": seq}
+                if (seq := sequences[location_id, (route_id, direction)]) is not None else {}),
              "eta_seconds": seconds if seconds is not None and seconds >= 0 else None,
              "status": seconds if seconds is not None and seconds < 0 else None}
             for (route_id, direction), seconds in services[location_id].items()

@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>雙北轉乘服務網站</title>
-  <link rel="stylesheet" href="./style.css?v=metro-timetable">
-  <script defer src="./app.js?v=metro-timetable"></script>
+  <link rel="stylesheet" href="./style.css?v=trip1219">
+  <script defer src="./app.js?v=trip1219"></script>
 </head>
 <body>
   <header class="top">
@@ -15,8 +15,19 @@
   </header>
   <main class="dashboard">
     <aside class="sidebar" aria-label="情境與轉乘查詢">
+      <section aria-label="路線搜尋">
+        <h2>最快路線</h2>
+        <div class="trip-picks">
+          <button id="trip-start" disabled>選起點</button>
+          <button id="trip-end" disabled>選終點</button>
+          <button id="trip-search" class="primary" disabled>搜尋</button>
+          <button id="trip-clear" disabled>清除</button>
+        </div>
+        <p id="trip-info" class="muted" role="status">選擇起點或終點後，在地圖上點選位置。</p>
+        <ol id="trip-steps"></ol>
+      </section>
       <section aria-label="轉乘推薦">
-        <details open>
+        <details>
           <summary>轉乘推薦</summary>
           <form id="journey-form">
             <label>起點 <input id="journey-origin" name="origin" placeholder="請在地圖選取位置" readonly required></label>
@@ -81,6 +92,10 @@
         <div id="advice-result" aria-live="polite"></div>
       </section>
     </aside>
+    <div class="trip-map">
+    <div id="trip-banner" hidden>
+      <strong id="trip-time"></strong><span id="trip-next"></span>
+    </div>
     <section class="map-panel" aria-label="雙北地圖">
       <div id="map"></div>
       <div class="basemap-controls">
@@ -119,6 +134,7 @@
       </div>
       <p id="map-status" role="status"></p>
     </section>
+    </div>
   </main>
 </body>
 </html>
