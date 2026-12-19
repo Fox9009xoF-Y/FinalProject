@@ -161,6 +161,105 @@ function keepMissingTrains(previous, result, secondsSinceReceived) {
     elapsed, trains: [...result.trains, ...retained] };
 }
 
+const METERS_PER_DEGREE = 111_320;
+const MAX_TRACK_SNAP_METERS = 350;
+
+function trackSegmentLength(a, b) {
+  const scale = Math.cos((a[1] + b[1]) * Math.PI / 360);
+  return Math.hypot((b[0] - a[0]) * scale * METERS_PER_DEGREE,
+    (b[1] - a[1]) * METERS_PER_DEGREE);
+}
+
+function projectToTrack(point, coordinates) {
+  let distanceAlong = 0;
+  let best;
+  for (let i = 1; i < coordinates.length; i++) {
+    const a = coordinates[i - 1], b = coordinates[i];
+    const scale = Math.cos((a[1] + b[1] + point[1]) * Math.PI / 540);
+    const dx = (b[0] - a[0]) * scale * METERS_PER_DEGREE;
+    const dy = (b[1] - a[1]) * METERS_PER_DEGREE;
+    const px = (point[0] - a[0]) * scale * METERS_PER_DEGREE;
+    const py = (point[1] - a[1]) * METERS_PER_DEGREE;
+    const lengthSq = dx * dx + dy * dy;
+    const fraction = lengthSq ? Math.max(0, Math.min(1, (px * dx + py * dy) / lengthSq)) : 0;
+    const coordinate = [a[0] + (b[0] - a[0]) * fraction, a[1] + (b[1] - a[1]) * fraction];
+    const segmentLength = Math.sqrt(lengthSq);
+    const separation = Math.hypot(px - dx * fraction, py - dy * fraction);
+    if (!best || separation < best.separation) {
+      best = { coordinate, separation, distanceAlong: distanceAlong + segmentLength * fraction };
+    }
+    distanceAlong += segmentLength;
+  }
+  return best;
+}
+
+function motionTrackPath(motion, tracks) {
+  if (!motion.from || !motion.to) return null;
+  const directLength = trackSegmentLength(motion.from, motion.to);
+  let best;
+  for (const path of tracks) {
+    if (path.length < 2) continue;
+    const start = projectToTrack(motion.from, path);
+    const end = projectToTrack(motion.to, path);
+    if (!start || !end || start.separation > MAX_TRACK_SNAP_METERS || end.separation > MAX_TRACK_SNAP_METERS) continue;
+    const pathLength = Math.abs(end.distanceAlong - start.distanceAlong);
+    if (directLength > 20 && (pathLength < directLength * 0.4 || pathLength > directLength * 4 + 200)) continue;
+    const score = start.separation + end.separation + Math.abs(pathLength - directLength) * 0.05;
+    if (best && score >= best.score) continue;
+    const low = Math.min(start.distanceAlong, end.distanceAlong);
+    const high = Math.max(start.distanceAlong, end.distanceAlong);
+    const middle = [];
+    let along = 0;
+    for (let i = 1; i < path.length; i++) {
+      along += trackSegmentLength(path[i - 1], path[i]);
+      if (along > low + 0.01 && along < high - 0.01) middle.push(path[i]);
+    }
+    if (start.distanceAlong > end.distanceAlong) middle.reverse();
+    best = { score, path: [start.coordinate, ...middle, end.coordinate] };
+  }
+  return best?.path ?? null;
+}
+
+function nearestTrackCoordinate(point, tracks) {
+  let best;
+  for (const path of tracks) {
+    const projected = path.length > 1 && projectToTrack(point, path);
+    if (projected && (!best || projected.separation < best.separation)) best = projected;
+  }
+  return best?.separation <= MAX_TRACK_SNAP_METERS ? best.coordinate : null;
+}
+
+function trackPosition(path, progress) {
+  const lengths = path.slice(1).map((point, index) => trackSegmentLength(path[index], point));
+  const total = lengths.reduce((sum, length) => sum + length, 0);
+  if (!total) return { coordinate: path[0], heading: undefined };
+  let remaining = total * Math.max(0, Math.min(1, progress));
+  for (let i = 0; i < lengths.length; i++) {
+    if (remaining <= lengths[i] || i === lengths.length - 1) {
+      const fraction = lengths[i] ? remaining / lengths[i] : 0;
+      const a = path[i], b = path[i + 1];
+      const latitude = (a[1] + b[1]) / 2;
+      const east = (b[0] - a[0]) * Math.cos(latitude * Math.PI / 180);
+      const north = b[1] - a[1];
+      const heading = (Math.atan2(east, north) * 180 / Math.PI + 360) % 360;
+      return { coordinate: [a[0] + (b[0] - a[0]) * fraction, a[1] + (b[1] - a[1]) * fraction], heading };
+    }
+    remaining -= lengths[i];
+  }
+  return { coordinate: path.at(-1), heading: undefined };
+}
+
+function prepareMetroTrainTracks(snapshot, routeData) {
+  const tracks = new Map((routeData?.features || []).map(route => [route.id ?? route.properties?.code,
+    route.geometry?.type === "LineString" ? [route.geometry.coordinates] : route.geometry?.coordinates || []]));
+  return { ...snapshot, trackRoutesApplied: true, trains: (snapshot.trains || []).map(train => {
+    const lineTracks = tracks.get(train.line_id) || [];
+    return { ...train,
+      trackStation: train.coordinates ? nearestTrackCoordinate(train.coordinates, lineTracks) : null,
+      motion: train.motion?.map(motion => ({ ...motion, trackPath: motionTrackPath(motion, lineTracks) })) };
+  }) };
+}
+
 function trainPositions(snapshot, elapsed) {
   const features = [];
   const retainedScopes = new Set(snapshot.trains.filter(train => elapsed < train.pending_until)
@@ -176,11 +275,22 @@ function trainPositions(snapshot, elapsed) {
       const motion = train.motion.find(window => window.start <= elapsed && elapsed < window.end);
       if (!motion) continue;
       const progress = (elapsed - motion.start) / (motion.end - motion.start);
-      coordinates = motion.from.map((start, axis) => start + (motion.to[axis] - start) * progress);
+      if (snapshot.trackRoutesApplied) {
+        if (!motion.trackPath) continue;
+        const position = trackPosition(motion.trackPath, progress);
+        coordinates = position.coordinate;
+        heading = position.heading ?? motion.heading ?? heading;
+      } else {
+        coordinates = motion.from.map((start, axis) => start + (motion.to[axis] - start) * progress);
+      }
       label = motion.label;
-      heading = motion.heading ?? heading;
+      if (!snapshot.trackRoutesApplied) heading = motion.heading ?? heading;
       badge = train.source === "openfun" ? `${train.line_id} 歐噴｜站間推估` : `${train.line_id} 班表推估`;
     } else if (train.source === "openfun") {
+      if (snapshot.trackRoutesApplied) {
+        if (!train.trackStation) continue;
+        coordinates = train.trackStation;
+      }
       badge = `${train.line_id} 歐噴｜列車進站`;
     }
     features.push({
@@ -346,7 +456,7 @@ function updateMetroStationStyle(map, controls) {
 }
 
 function addMapLayers(map) {
-  for (const id of ["corridors", "advice-route", "selected-bus-route", ...POINT_LAYERS, ...MRT_LAYERS, TRAIN_LAYER]) {
+  for (const id of ["corridors", "advice-route", "selected-bus-route", "journey-route", ...POINT_LAYERS, ...MRT_LAYERS, TRAIN_LAYER]) {
     map.addSource(id, { type: "geojson", data: EMPTY });
   }
   map.addLayer({
@@ -389,6 +499,13 @@ function addMapLayers(map) {
     layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": ["get", "color"], "line-width": 4 },
   });
+  map.addLayer({ id: "journey-route-casing", type: "line", source: "journey-route",
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": "#101820", "line-width": 10, "line-opacity": 0.9 } });
+  map.addLayer({ id: "journey-route", type: "line", source: "journey-route",
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": ["match", ["get", "mode"], "mrt", "#ff62d5", "bus", "#fff176",
+      "bike", "#68f5ae", "#7de7ff"], "line-width": 6, "line-opacity": 0.96 } });
   map.addLayer({
     id: "mrt_exits", type: "circle", source: "mrt_exits",
     paint: { "circle-color": "#d5adff", "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 1, 11, 1.6, 16, 5],
@@ -433,6 +550,11 @@ function pointSourceData(data, { color, vehicle } = {}) {
     const { properties } = feature;
     const display = { id: feature.id ?? properties.id };
     if (color) display.color = color(properties);
+    if (!vehicle) {
+      for (const key of ["name", "label"]) {
+        if (properties[key] != null && properties[key] !== "") display[key] = properties[key];
+      }
+    }
     if (vehicle) {
       display.route_name = properties.route_name;
       for (const key of ["RouteName", "SubRoute", "SubRouteUID", "route_id", "direction", "Direction", "city"]) {
@@ -464,18 +586,26 @@ function putDetails(parent, rows) {
   parent.append(list);
 }
 
+function formatJourneyDuration(seconds) {
+  const minutes = Math.max(0, Math.round((Number(seconds) || 0) / 60));
+  if (minutes < 60) return `${minutes} 分鐘`;
+  return `${Math.floor(minutes / 60)} 小時 ${minutes % 60} 分鐘`;
+}
+
 function startDashboard() {
   const params = new URLSearchParams(location.search);
   const ui = Object.fromEntries([
     "map", "map-status", "map-legend", "basemap", "basemap-theme", "fit-data", "scenario-info", "replay-slider", "replay-caption", "resume-live",
-    "snapshot-status", "advice-form", "advice-result", "night-fields", "request-advice", "scenario-buttons", "mrt-status", "metro-view",
+    "snapshot-status", "advice-form", "advice-result", "night-fields", "request-advice", "journey-form", "journey-result",
+    "journey-summary", "pick-journey-origin", "pick-journey-destination", "scenario-buttons", "mrt-status", "metro-view",
     "mrt-schedule-toggle",
     "mrt-crowding-line", "mrt-crowding-frame", "mrt-crowding-link",
   ].map(id => [id, document.getElementById(id)]));
   const layerControls = Object.fromEntries([...POINT_LAYERS, ...MRT_LAYERS]
     .map(id => [id, document.getElementById("layer-" + id)]));
   const state = { scenario: "morning", replayStamp: null, stamps: [], snapshot: null, map: null,
-    mapReady: false, viewRevision: 0, adviceRevision: 0, adviceRoute: EMPTY, mrtLayers: {}, metroOnly: false };
+    mapReady: false, viewRevision: 0, adviceRevision: 0, adviceRoute: EMPTY, journeyRoute: EMPTY,
+    mrtLayers: {}, metroOnly: false };
   const shownFeatures = () => {
     const data = { ...state.snapshot, ...state.mrtLayers };
     if (state.metroOnly) data.corridors = EMPTY;
@@ -498,53 +628,78 @@ function startDashboard() {
 
   bindCrowdingEmbed(ui["mrt-crowding-line"], ui["mrt-crowding-frame"], ui["mrt-crowding-link"]);
 
-  const transferForm = document.getElementById("mrt-transfer-form");
-  const transferResult = document.getElementById("mrt-transfer-result");
-  const transferLine = transferForm.elements.line;
-  const boarding = transferForm.elements.station;
-  const terminal = transferForm.elements.terminal;
-  const queryTransfer = transferForm.querySelector("button");
   const metroMap = getJson("/api/mrt-map");
-  Promise.all([metroMap, getJson("/api/mrt-transfer-options")]).then(([{ mrt_stations }, destinations]) => {
-    const stations = new Map(mrt_stations.features.flatMap(({ properties }) =>
-      properties.codes.split("、").filter(Boolean).map(code => [code, properties.name])));
-    const options = codes => codes.map(code => new Option(`${stations.get(code)} ${code}`, code));
-    const stationsWithService = Object.keys(destinations ?? {}).sort();
-    const lines = Object.keys(MRT_LINE_NAMES).filter(line => stationsWithService.some(code => code.startsWith(line)));
-    transferLine.replaceChildren(...lines.map(line => new Option(MRT_LINE_NAMES[line], line)));
-    if (lines.includes("BL")) transferLine.value = "BL";
-    function updateTerminals() {
-      terminal.replaceChildren(...options(destinations?.[boarding.value] ?? []));
-      queryTransfer.disabled = !terminal.options.length;
-      transferResult.textContent = "";
+  const journeyForm = ui["journey-form"];
+  const journeyOrigin = journeyForm.elements.origin;
+  const journeyDestination = journeyForm.elements.destination;
+  let journeyPickTarget = null;
+  const pickButtons = { origin: ui["pick-journey-origin"], destination: ui["pick-journey-destination"] };
+  for (const [target, button] of Object.entries(pickButtons)) {
+    button.addEventListener("click", () => {
+      journeyPickTarget = target;
+      ui["map-status"].textContent = target === "origin" ? "請在地圖點選起點" : "請在地圖點選終點";
+      if (state.map) state.map.getCanvas().style.cursor = "crosshair";
+    });
+  }
+  function showJourney(journey, labels) {
+    const summary = ui["journey-summary"];
+    summary.replaceChildren();
+    if (journey.status !== "ok") {
+      summary.textContent = journey.message || "目前找不到可用行程";
+      ui["journey-result"].textContent = journey.message || "目前找不到可用行程";
+      state.journeyRoute = EMPTY;
+      paintMap();
+      return;
     }
-    function updateBoarding() {
-      boarding.replaceChildren(...options(stationsWithService.filter(code => code.startsWith(transferLine.value))));
-      updateTerminals();
+    const values = [
+      ["起訖", `${labels.origin} → ${labels.destination}`],
+      ["所需時間", formatJourneyDuration(journey.total_seconds)],
+      ["抵達時間", formatTime(journey.arrival_at)],
+    ];
+    for (const [label, value] of values) {
+      const item = document.createElement("div");
+      const term = document.createElement("strong");
+      term.textContent = `${label}：`;
+      item.append(term, document.createTextNode(value));
+      summary.append(item);
     }
-    transferLine.disabled = boarding.disabled = terminal.disabled = !lines.length;
-    transferLine.addEventListener("change", updateBoarding);
-    boarding.addEventListener("change", updateTerminals);
-    terminal.addEventListener("change", () => { transferResult.textContent = ""; });
-    updateBoarding();
-  }).catch(() => { transferResult.textContent = "暫時無法載入捷運站點"; });
-
-  transferForm.addEventListener("submit", async event => {
+    const list = document.createElement("ol");
+    for (const step of journey.steps) {
+      const item = document.createElement("li");
+      item.textContent = `${step.label}｜${formatJourneyDuration(step.seconds)}` +
+        (step.transfer_seconds ? `｜轉乘／候車 ${formatJourneyDuration(step.transfer_seconds)}（${step.transfer_label}）` : "") +
+        (step.estimated ? "｜速度估算" : "");
+      list.append(item);
+    }
+    summary.append(list);
+    ui["journey-result"].textContent = "行程路線已標示於地圖；速度估算路段已註明。";
+    state.journeyRoute = journey.geometry || EMPTY;
+    paintMap();
+    if (state.mapReady && window.turf && state.journeyRoute.features.length) {
+      state.map.fitBounds(window.turf.bbox(state.journeyRoute), { padding: 65, maxZoom: 16, duration: 450 });
+    }
+  }
+  journeyForm.addEventListener("submit", async event => {
     event.preventDefault();
-    const params = new URLSearchParams({ station: boarding.value, terminal: terminal.value,
-      platform_seconds: String(Math.round(transferForm.elements.platform_minutes.valueAsNumber * 60)) });
-    transferForm.setAttribute("aria-busy", "true");
-    transferResult.textContent = "計算候車時間…";
+    if (!journeyOrigin.dataset.coordinates || !journeyDestination.dataset.coordinates) {
+      ui["journey-result"].textContent = "請先在地圖選擇起點與終點。";
+      return;
+    }
+    journeyForm.setAttribute("aria-busy", "true");
+    ui["journey-result"].textContent = "正在搜尋捷運、公車與 YouBike 行程…";
     try {
-      const transfer = await getJson(`/api/mrt-transfer?${params}`);
-      transferResult.textContent = transfer.status === "unavailable" ? "這個方向目前沒有可用的到站預估" :
-        `${transfer.status === "can_board" ? `抵達月台後預計等候 ${transfer.wait_seconds} 秒` :
-          `抵達月台將晚於這批回報的列車 ${-transfer.platform_margin_seconds} 秒`}｜${transfer.source === "timetable" ?
-          "班表推估" : "歐噴／臺北捷運"} ${formatTime(transfer.expected_at)}`;
+      const response = await fetch("/api/journey", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ origin: JSON.parse(journeyOrigin.dataset.coordinates),
+          destination: JSON.parse(journeyDestination.dataset.coordinates),
+          origin_label: journeyOrigin.dataset.label, destination_label: journeyDestination.dataset.label,
+          available_in_minutes: Number(journeyForm.elements.available_in_minutes.value) }) });
+      const journey = await response.json();
+      if (!response.ok) throw Error(journey.detail || "轉乘搜尋暫時失敗");
+      showJourney(journey, { origin: journeyOrigin.dataset.label, destination: journeyDestination.dataset.label });
     } catch (error) {
-      transferResult.textContent = error.message;
+      ui["journey-result"].textContent = error.message;
     } finally {
-      transferForm.removeAttribute("aria-busy");
+      journeyForm.removeAttribute("aria-busy");
     }
   });
 
@@ -553,6 +708,7 @@ function startDashboard() {
     const received = performance.now();
     trainSnapshot = keepMissingTrains(trainSnapshot, result, (received - scheduleReceived) / 1000);
     scheduleReceived = received;
+    if (state.mrtLayers.mrt_routes) trainSnapshot = prepareMetroTrainTracks(trainSnapshot, state.mrtLayers.mrt_routes);
     updatePointPopup();
     setTimeout(refreshMrtSchedule, 5_000);
   }
@@ -562,7 +718,8 @@ function startDashboard() {
     if (frame - lastTrainFrame >= 65 && ((enabled && trainSnapshot.trains.length) || trainsRendered)) {
       lastTrainFrame = frame;
       const elapsed = trainSnapshot.elapsed + (performance.now() - scheduleReceived) / 1000;
-      const data = enabled ? trainPositions(trainSnapshot, elapsed) : EMPTY;
+      const data = enabled && trainSnapshot.trackRoutesApplied
+        ? trainPositions(trainSnapshot, elapsed) : EMPTY;
       state.map.getSource(TRAIN_LAYER).setData(data);
       trainsRendered = Boolean(data.features.length);
     }
@@ -666,6 +823,7 @@ function startDashboard() {
   async function loadMrtLayers(map) {
     try {
       state.mrtLayers = await metroMap;
+      trainSnapshot = prepareMetroTrainTracks(trainSnapshot, state.mrtLayers.mrt_routes);
       for (const color of new Set(state.mrtLayers.mrt_routes.features.map(route => route.properties.color))) {
         addVehicleImages(map, `metro-${color}`, color, "#fff");
       }
@@ -697,6 +855,7 @@ function startDashboard() {
     map.getSource("bus_vehicles").setData(pointSourceData(bus_vehicles, { vehicle: true }));
     map.getSource("bus_stops").setData(pointSourceData(bus_stops));
     map.getSource("advice-route").setData(state.adviceRoute);
+    map.getSource("journey-route").setData(state.journeyRoute);
     map.setFilter("corridors", scenarioFilter(state.scenario));
     updateFitControl();
     updatePointPopup();
@@ -886,6 +1045,31 @@ function startDashboard() {
         paintMap();
         loadMrtLayers(map);
         map.on("click", event => {
+          if (journeyPickTarget) {
+            const selectable = mapHits(map, event.point).find(feature =>
+              ["mrt_stations", "mrt_exits", "bus_stops", "youbike"].includes(feature.layer.source));
+            const coordinates = selectable?.geometry?.type === "Point" ? selectable.geometry.coordinates :
+              [event.lngLat.lng, event.lngLat.lat];
+            const properties = selectable?.properties || {};
+            const source = selectable?.layer?.source;
+            const label = source === "mrt_stations" ? `${properties.name}捷運站` :
+              source === "mrt_exits" ? `${properties.label || properties.name || "捷運出口"}` :
+                source === "bus_stops" ? `${properties.name || "公車站"}` :
+                  source === "youbike" ? `${properties.name || "YouBike 站"}` :
+                    `地圖位置 ${coordinates[0].toFixed(5)}, ${coordinates[1].toFixed(5)}`;
+            const input = journeyPickTarget === "origin" ? journeyOrigin : journeyDestination;
+            input.value = `${label}（${coordinates[0].toFixed(5)}, ${coordinates[1].toFixed(5)}）`;
+            input.dataset.coordinates = JSON.stringify(coordinates);
+            input.dataset.label = label;
+            journeyPickTarget = null;
+            map.getCanvas().style.cursor = "";
+            ui["map-status"].textContent = "";
+            ui["journey-summary"].replaceChildren();
+            ui["journey-result"].textContent = "起訖位置已設定；按「開始搜尋」計算行程。";
+            state.journeyRoute = EMPTY;
+            paintMap();
+            return;
+          }
           clearSelectedBusRoute();
           const train = map.queryRenderedFeatures(event.point, {
             layers: [TRAIN_LAYER, `${TRAIN_LAYER}_labels`],
@@ -951,6 +1135,7 @@ function startDashboard() {
 if (typeof module !== "undefined") {
   module.exports = { bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures,
     bindPointLayers, bindMetroView, metroFitPadding, vehicleDetails, arrivalDetails, pointSourceData,
-    addMapLayers, mapHits, updateMetroStationStyle, scheduleView, trainPositions, keepMissingTrains, bindCrowdingEmbed, selectVehicleRoute };
+    addMapLayers, mapHits, updateMetroStationStyle, scheduleView, trainPositions, keepMissingTrains,
+    prepareMetroTrainTracks, bindCrowdingEmbed, selectVehicleRoute };
 }
 if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", startDashboard);

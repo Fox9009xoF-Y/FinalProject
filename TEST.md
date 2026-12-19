@@ -1,5 +1,8 @@
 # 測試紀錄
 
+## 捷運實際路線線型（2026-12-17）
+
+使用專案根目錄 `TpeMRTRoutes_TWD97-formatted.json`，來源含 17 個路線片段、4,303 個座標點，CRS 為 EPSG:3826。網站 API 啟動時轉成 EPSG:4326，依 6 條營運路線合併線段並沿用既有線色；有提供實際路線檔時不產生站點串接示意線。新增測試先確認舊 API 的淡水線只有 56 點，未達實際幾何 900 點以上；實作後 `python -m unittest discover -s tests -p test_mrt_map.py -v` 5 項通過。另抽樣 300 點與 pyproj 3.7.2 對照，最大經緯度誤差為 5.4e-10 度。全量 `python -m unittest discover -s tests -p "test_*.py" -v` 72 項及 `node --test tests/*.test.mjs` 41 項通過；圖層順序檢查確認列車圖層在實際路線上層。本機 Edge 畫面截圖可見多色捷運線與列車符號；因本機 HTTP 服務在 CLI 驗證時逾時，該截圖不列為本輪新後端的端到端實機驗收。
 ## 全站點雙向步行時間矩陣（2026-12-17）
 
 - 紅燈提交 `bac00a6` 加入 Valhalla 批次、所有有向配對、捷運出口、續跑、無路徑與 API 測試；接著補 `3779005` 確認未完成矩陣必須回 503。實作後步行矩陣 7 項自動測試通過。Valhalla 使用 `/sources_to_targets` 多對多矩陣及 `pedestrian`／`foot` 成本，參考[官方矩陣 API](https://valhalla.github.io/valhalla/api/matrix/)。
@@ -922,3 +925,25 @@ Node v24.22.3。新增測試先執行確認路線比對函式與圖層尚不存�
 ### 現有 Chrome 分頁顯示確認（2026-12-10）
 
 使用者目前的 `http://127.0.0.1:8000/` 分頁仍顯示舊版介面，只有 YouBike 點位，圖層控制未出現。同一入口強制重新載入後，實際畫面顯示三個已勾選的圖層與黃色公車點位，點擊公車可讀到路線、車號、方向、定位時間，狀態列也顯示新的即時快照時刻。本次修復為重新載入使用中的分頁，沒有修改程式或調整驗收標準。
+
+## 即時捷運沿實際路網估算（2026-12-17）
+
+自動測試：先執行新增的 `node --test --test-name-pattern="metro train estimates" tests/openfun.test.mjs`，確認未實作時失敗；實作後針對測試通過。完整 `node --test` 共 42 項通過，`python -m unittest discover -s tests -p "test_*.py" -v` 共 72 項通過。`node --check frontend/app.js` 與 `git diff --check` 通過。此環境沒有 pytest 套件，因此未使用 pytest；專案規定的 Python unittest 已通過。
+
+測試覆蓋：列車於彎道中段沿新路網折線插值；位於軌道 350 公尺內的停站位置吸附至路線；超過可吸附距離或沒有可用路徑時不輸出列車點位，不回退到兩站間直線。每輪班表刷新及路網首次載入後先配對路徑，動畫更新使用配好的軌跡；列車方向依折線切線計算。未修改 `AGENTS.md`、`VERIFY.md`，也未修改轉乘查詢或地圖圖層開關程式。
+
+實機驗收：本輪未在瀏覽器啟動網站驗證即時列車畫面，故不能確認線上資料的實際配對覆蓋率與畫面效果。手動步驟：執行 `python launch_website.py`，切換至捷運視圖，確認列車沿彎曲路段而非站間直線移動、停站點落在軌道上；再操作左側途中轉乘查詢與右側路線／車站／出口圖層開關，確認功能正常。資料中無法在同一路線幾何上配對或距軌道超過 350 公尺的列車會暫不顯示，避免位置偏離實際路徑。
+
+## 綜合轉乘推薦（2026-12-17）
+
+自動測試：`python -m unittest discover -s tests -p "test_*.py" -v` 共 77 項通過；`node --test tests/dashboard.test.mjs tests/basemap.test.mjs` 共 35 項通過。`python -m py_compile backend/journey.py backend/main.py`、`node --check frontend/app.js` 與 `git diff --check` 通過。新增測試涵蓋捷運實際站間線、步行接駁、候車與抵達時間、公車支線別名及即時 ETA 過期回退、Valhalla 道路路徑及失敗時估算、無效座標拒絕與站點名稱保留。
+
+功能核對：左上區塊改名「轉乘推薦」，可設定地圖任意座標或捷運站／出口、公車站、YouBike 站為起終點，輸入幾分鐘後抵達起點，再按「開始搜尋」。結果在頁首顯示所需時間、抵達時間及每段行程和候車／轉乘時間，並以彩色線條高亮路線。捷運採既有站序、實際路網及方向性站間時間；公車以方向路線幾何排序站牌、以平均速度估算行駛時間，先用可用 ETA 並扣除預計出發前經過時間；YouBike 只採新鮮、營運中的可借／可還站，優先用本機 Valhalla 的一般道路，無法使用時明示道路速度估算。步行、缺時刻與缺路由資料的估值均有標示。
+
+回歸核對：Node 測試涵蓋左側原有「途中轉乘查詢」與右側捷運／點位圖層控制；全數通過。未修改 `AGENTS.md` 或 `VERIFY.md`。
+
+實機狀態：未能在瀏覽器完成點選與搜尋驗收。嘗試在本機 8015 埠啟動本次版本，Edge 回報 `ERR_CONNECTION_TIMED_OUT`；原有 8000 埠仍由使用中的舊網站佔用，本輪未中斷該服務。請在能連到本機服務的環境重新啟動 `python launch_website.py`，選起點及終點、填抵達起點分鐘數並搜尋；確認頁首明細、地圖高亮，再檢查「途中轉乘查詢」和右側圖層開關。
+
+## 恢復捷運實際路網與即時列車（2026-12-17）
+
+回歸測試先因前端缺少 `/api/mrt-map` 請求宣告而失敗。修復時在看板初始化時恢復單次請求；路網載入後仍以實際 `mrt_routes` 幾何配對捷運列車，只有配對成功的列車才沿軌道折線插值，無路徑／超過吸附距離的列車不輸出站間直線。完整 `node --test` 45 項通過，`python -m unittest discover -s tests -p "test_*.py" -v` 77 項通過；涵蓋捷運路線 API、班表／即時資料及新前端回歸測試。`node --check frontend/app.js`、`python -m py_compile backend/main.py backend/mrt_map.py` 與 `git diff --check` 通過。未做瀏覽器實機畫面驗收，需啟動網站確認路線與列車圖層可見，且列車沿彎曲軌跡而非站間直線移動。

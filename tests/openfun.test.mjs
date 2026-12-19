@@ -22,6 +22,25 @@ test("train symbols share the vehicle rotation, and retained trains keep their h
   assert.equal(dashboard.trainPositions({ trains: [stopped] }, 13).features[0].properties.heading, 270);
 });
 
+test("metro train estimates follow the real route curve and never fall back to station-to-station lines", () => {
+  const tracks = { type: "FeatureCollection", features: [{ type: "Feature", id: "BL",
+    geometry: { type: "MultiLineString", coordinates: [[[0, 0], [1, 0], [1, 1]]] },
+    properties: { name: "板南線", color: "#529fff" } }] };
+  const snapshot = { elapsed: 5, trackRoutesApplied: false, trains: [
+    { id: "moving", line_id: "BL", motion: [{ start: 0, end: 10, from: [0, 0], to: [1, 1], label: "推估" }] },
+    { id: "stopped", line_id: "BL", source: "openfun", position_kind: "station",
+      coordinates: [0.5, 0.0002], label: "進站" },
+  ] };
+  const prepared = dashboard.prepareMetroTrainTracks(snapshot, tracks);
+  const positions = dashboard.trainPositions(prepared, 5).features;
+  assert.deepEqual(positions.find(feature => feature.id === "moving").geometry.coordinates, [1, 0]);
+  assert.deepEqual(positions.find(feature => feature.id === "stopped").geometry.coordinates, [0.5, 0]);
+
+  const missingTrack = dashboard.prepareMetroTrainTracks(snapshot, { features: [{ id: "BL",
+    geometry: { type: "MultiLineString", coordinates: [[[10, 10], [11, 10]]] } }] });
+  assert.deepEqual(dashboard.trainPositions(missingTrack, 5).features, []);
+});
+
 test("a missing OpenFun position keeps moving along its last segment until arrival", () => {
   const id = "openfun/BL/206";
   const stamp = "2026-12-15T13:00:00+08:00";

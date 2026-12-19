@@ -11,20 +11,24 @@
   <header class="top">
     <h1>雙北轉乘服務網站</h1>
     <p id="snapshot-status" class="muted" role="status">讀取即時快取…</p>
+    <div id="journey-summary" class="journey-summary" aria-live="polite"></div>
   </header>
   <main class="dashboard">
     <aside class="sidebar" aria-label="情境與轉乘查詢">
-      <section aria-label="捷運即時轉乘">
-        <details>
-          <summary>捷運即時轉乘</summary>
-          <form id="mrt-transfer-form">
-            <label>捷運路線 <select name="line" required disabled></select></label>
-            <label>上車站 <select name="station" required disabled></select></label>
-            <label>終點方向 <select name="terminal" required disabled></select></label>
-            <label>預計幾分鐘後到月台 <input name="platform_minutes" type="number" min="0" max="60" step="0.5" value="3" required></label>
-            <button class="primary" type="submit" disabled>查詢捷運轉乘</button>
+      <section aria-label="轉乘推薦">
+        <details open>
+          <summary>轉乘推薦</summary>
+          <form id="journey-form">
+            <label>起點 <input id="journey-origin" name="origin" placeholder="請在地圖選取位置" readonly required></label>
+            <button type="button" id="pick-journey-origin">在地圖選起點</button>
+            <label>終點 <input id="journey-destination" name="destination" placeholder="請在地圖選取位置" readonly required></label>
+            <button type="button" id="pick-journey-destination">在地圖選終點</button>
+            <label>幾分鐘後可以抵達起點
+              <input name="available_in_minutes" type="number" min="0" max="180" step="1" value="0" required>
+            </label>
+            <button id="search-journey" class="primary" type="submit">開始搜尋</button>
           </form>
-          <p id="mrt-transfer-result" aria-live="polite"></p>
+          <p id="journey-result" aria-live="polite">按「在地圖選起點／終點」，再點地圖任意位置或捷運站、公車站、YouBike 站。</p>
         </details>
       </section>
       <section aria-labelledby="mrt-crowding-title">

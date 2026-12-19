@@ -7,13 +7,47 @@ import * as basemap from "../basemap.mjs";
 const require = createRequire(import.meta.url);
 const { bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures } = require("../frontend/app.js");
 
+test("轉乘推薦可選地圖起終點、設定起點抵達時間並在頁首顯示估算路線", () => {
+  const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
+  const app = readFileSync(new URL("../frontend/app.js", import.meta.url), "utf8");
+  assert.match(html, /<summary>轉乘推薦<\/summary>/);
+  assert.match(html, /id="pick-journey-origin"/);
+  assert.match(html, /id="pick-journey-destination"/);
+  assert.match(html, /name="available_in_minutes"/);
+  assert.match(html, />開始搜尋<\/button>/);
+  assert.match(html, /id="journey-summary"/);
+  assert.match(app, /\/api\/journey/);
+  assert.match(app, /journey-route/);
+  assert.match(app, /journeyPickTarget/);
+});
+
+test("轉乘推薦仍載入實際捷運路網並以路網資料配對即時列車", () => {
+  const app = readFileSync(new URL("../frontend/app.js", import.meta.url), "utf8");
+  assert.match(app, /const metroMap = getJson\("\/api\/mrt-map"\)/);
+  assert.match(app, /prepareMetroTrainTracks\(trainSnapshot, state\.mrtLayers\.mrt_routes\)/);
+  assert.match(app, /trainSnapshot\.trackRoutesApplied\s*\?\s*trainPositions\(trainSnapshot, elapsed\)\s*:\s*EMPTY/);
+});
+
+test("地圖選站時保留公車站與 YouBike 站名稱", () => {
+  const { pointSourceData } = require("../frontend/app.js");
+  const source = pointSourceData({ features: [
+    { id: "taipei:stop", properties: { name: "測試公車站" } },
+    { id: "taipei:bike", properties: { name: "測試 YouBike 站" } },
+  ] });
+  assert.deepEqual(source.features.map(feature => feature.properties), [
+    { id: "taipei:stop", name: "測試公車站" },
+    { id: "taipei:bike", name: "測試 YouBike 站" },
+  ]);
+});
+
 test("dashboard shows revised arrival without a road speed legend or the left train list", async () => {
   const { readFile } = await import("node:fs/promises");
   const html = await readFile(new URL("../frontend/index.html", import.meta.url), "utf8");
   const css = await readFile(new URL("../frontend/style.css", import.meta.url), "utf8");
   assert.match(html, /<h1>雙北轉乘服務網站<\/h1>/);
   assert.doesNotMatch(html, /mrt-schedule-list|mrt-schedule-status|speed-labels/);
-  assert.match(html, /mrt-transfer-form/);
+  assert.match(html, /<summary>轉乘推薦<\/summary>/);
+  assert.doesNotMatch(html, /mrt-transfer-form|查詢捷運轉乘/);
   assert.match(html, /mrt-schedule-toggle/);
   assert.match(css, /height:\s*100dvh/);
   assert.match(css, /\.sidebar\s*\{[^}]*overflow-y:\s*auto/);

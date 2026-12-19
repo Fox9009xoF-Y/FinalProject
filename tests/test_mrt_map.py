@@ -54,6 +54,22 @@ class MrtMapTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(exits["頂埔:1"]["geometry"]["coordinates"], [121.4183364, 24.9593267])
         self.assertTrue(exits["頂埔:1"]["properties"]["has_elevator"])
 
+    async def test_dashboard_uses_real_twd97_metro_routes_in_wgs84_with_line_colors(self):
+        from backend.main import create_app
+
+        _, layers = await get_json(create_app(offline=True), "/api/mrt-map", "")
+        routes = {feature["id"]: feature for feature in layers["mrt_routes"]["features"]}
+        self.assertEqual(set(routes), {"BR", "R", "G", "O", "BL", "Y"})
+        self.assertEqual(routes["R"]["properties"]["name"], "淡水信義線")
+        self.assertEqual(routes["R"]["properties"]["color"], "#ec5556")
+        coordinates = routes["R"]["geometry"]["coordinates"]
+        self.assertGreater(sum(len(part) for part in coordinates), 900)
+        self.assertAlmostEqual(coordinates[0][0][0], 121.4437882865, places=6)
+        self.assertAlmostEqual(coordinates[0][0][1], 25.1690862503, places=6)
+        all_points = [point for route in routes.values() for part in route["geometry"]["coordinates"]
+                      for point in part]
+        self.assertTrue(all(120 <= lon <= 122 and 24 <= lat <= 26 for lon, lat in all_points))
+
     async def test_station_colors_match_routes_and_exit_markers_use_digits(self):
         from backend.main import create_app
 

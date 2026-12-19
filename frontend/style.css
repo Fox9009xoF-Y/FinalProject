@@ -16,6 +16,12 @@ body { margin: 0; color: var(--ink); background: #121a1e; height: 100dvh;
   padding: 1.05rem 1.4rem; border-bottom: 1px solid var(--stroke); }
 .top h1 { font-size: clamp(1.15rem, 2.2vw, 1.5rem); margin: 0; font-weight: 700; }
 .top p, .muted { margin: .25rem 0 0; color: var(--muted); font-size: .86rem; }
+.journey-summary { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, max-content));
+  align-items: start; gap: .35rem .9rem; color: var(--ink); font-size: .82rem; }
+.journey-summary:empty { display: none; }
+.journey-summary strong { color: var(--accent); }
+.journey-summary ol { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; margin: 0; padding-left: 1.3rem; }
+.journey-summary li { min-width: 9rem; }
 .dashboard { display: grid; grid-template-columns: minmax(265px, 330px) minmax(0, 1fr); min-height: 0; }
 .sidebar { padding: 0 1.15rem; background: var(--panel); border-right: 1px solid var(--stroke);
   min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
@@ -40,6 +46,8 @@ form label { display: grid; gap: .22rem; font-size: .85rem; }
 fieldset { margin: 0; min-width: 0; display: grid; gap: .4rem; border: 1px solid var(--stroke); }
 form .primary { margin-top: .35rem; }
 #advice-result:not(:empty) { margin-top: .75rem; padding: .7rem; background: var(--field); border-radius: .35rem; font-size: .82rem; }
+#journey-result:not(:empty) { margin-top: .55rem; color: var(--muted); font-size: .8rem; }
+#journey-form > button:not(.primary) { margin-top: -.3rem; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: .2rem .6rem; margin: .45rem 0 0; }
 dd { margin: 0; }
 .risk { font-weight: 650; }
