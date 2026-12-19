@@ -779,7 +779,7 @@ function minutesAndSeconds(seconds) {
   return Math.floor(total / 60) + " 分 " + total % 60 + " 秒";
 }
 
-function stepInstruction(legs, index, via) {
+function stepInstruction(legs, index, via, detail) {
   const leg = legs[index], next = legs[index + 1];
   if (via) return leg.name;
   const transit = mode => /^(公車|捷運) /.test(mode);
@@ -794,6 +794,7 @@ function stepInstruction(legs, index, via) {
   } else {
     text = leg.mode + " → " + leg.name;
   }
+  text += detail;
   if (!next) return text;
   if (next.mode === "步行") {
     if (walk) return text;
@@ -1156,12 +1157,16 @@ function bindTrip(map, onSelect, vehicles = () => []) {
       const detail = notes.length ? "（" + notes.join(" · ") + "）" : "";
       if (via) row.className = "via-stop";
       else row.value = ++number;
-      const label = time.toLocaleTimeString("zh-TW", { hour12:false, hour:"2-digit", minute:"2-digit" }) +
-        "　" + stepInstruction(current.legs, index, via) + detail;
+      const stamp = time.toLocaleTimeString("zh-TW", { hour12:false, hour:"2-digit", minute:"2-digit" });
       const warning = leg.missing ? "（缺路網）" : "";
-      row.textContent = label + warning;
+      const render = eta => {
+        const text = stamp + "　" + stepInstruction(current.legs, index, via, detail + eta) + warning;
+        if (row.textContent !== text) row.textContent = text;
+      };
       if (!via && /^(公車|捷運) /.test(leg.mode) && Number.isFinite(leg.end)) {
-        countdowns.push({row, label, warning, arrival: time.getTime()});
+        countdowns.push({render, arrival: time.getTime()});
+      } else {
+        render("");
       }
       steps.append(row);
     }
@@ -1180,11 +1185,10 @@ function bindTrip(map, onSelect, vehicles = () => []) {
         if (reached >= 0) { arrive(reached); return; }
       }
       const nowMs = Date.now();
-      for (const {row, label, warning, arrival} of countdowns) {
+      for (const {render, arrival} of countdowns) {
         const seconds = (arrival - nowMs) / 1000;
         const eta = seconds > 0 ? "（預計 " + minutesAndSeconds(seconds) + "後到站）" : "";
-        const text = label + eta + warning;
-        if (row.textContent !== text) row.textContent = text;
+        render(eta);
       }
       element("time").textContent = "剩 " + Math.max(0,Math.ceil((current.seconds - (nowMs-epoch)/1000)/60)) + " 分";
     }
