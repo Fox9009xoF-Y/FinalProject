@@ -60,12 +60,13 @@ def link(a, b, seconds, source):
 
 
 class WalkingSearch:
-    def __init__(self, path, start, end, inputs, snapshot, *, router=None):
+    def __init__(self, path, start, end, inputs, snapshot, *, router=None, onboard=False):
         path = Path(path).resolve()
         uri = path.as_uri() + "?mode=ro"
         stat = path.stat()
         self.points, index, exits, self.cache = catalog(uri, (stat.st_ino, stat.st_mtime_ns, stat.st_size))
         self.start, self.end = tuple(start), tuple(end)
+        self.onboard = onboard
         self.ids = {}
         self.rows = {}
         self.links = {}
@@ -83,7 +84,7 @@ class WalkingSearch:
                     self.ids[point] = (key,)
         for name, point in metro:
             self.ids[point] = exits.get(name, index.get(point, ()))
-        for point in (self.start, self.end):
+        for point in ((self.end,) if onboard else (self.start, self.end)):
             if point in index:
                 self.ids[point] = index[point]
         self.db = sqlite3.connect(uri, uri=True)
@@ -124,6 +125,8 @@ class WalkingSearch:
         self.initial, self.final = {}, {}
         batches = []
         for endpoint, outbound, table in ((origin, True, self.initial), (destination, False, self.final)):
+            if outbound and self.onboard:
+                continue
             location = xy(endpoint)
             targets = defaultdict(list)
             known = self.ids.get(location)
@@ -141,7 +144,7 @@ class WalkingSearch:
                 for group in chunks(list(targets), 20):
                     batches.append((endpoint, outbound, table, targets, [self.points[i] for i in group]))
         self.direct = self.transfer(self.start, self.end)
-        if not self.direct and not (self.ids.get(self.start) and self.ids.get(self.end)
+        if not self.onboard and not self.direct and not (self.ids.get(self.start) and self.ids.get(self.end)
                                     and metres(self.start,self.end) <= TRANSFER_RADIUS_M):
             batches.append((origin, True, {}, {None: [self.end]}, [destination]))
 

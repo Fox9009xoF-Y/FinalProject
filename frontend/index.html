@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>雙北轉乘服務網站</title>
-  <link rel="stylesheet" href="./style.css?v=walking1200v1">
-  <script defer src="./app.js?v=walking1200v1"></script>
+  <link rel="stylesheet" href="./style.css?v=liveTransfer1">
+  <script defer src="./app.js?v=liveTransfer1"></script>
 </head>
 <body>
   <header class="top">
@@ -24,7 +24,15 @@
           <button id="trip-clear" disabled>清除</button>
         </div>
         <p id="trip-info" class="muted" role="status">選擇起點或終點後，在地圖上點選位置。</p>
+        <div id="trip-offer" hidden>
+          <strong role="status">偵測到更快路線，是否更換</strong>
+          <span id="trip-saving"></span>
+          <div class="transfer-guide"><b>建議轉乘方式</b><div id="trip-directions"></div></div>
+          <button id="trip-switch" type="button">更換路線</button>
+          <button id="trip-skip" type="button">跳過</button>
+        </div>
         <div id="trip-options" aria-label="路線選擇"></div>
+        <button id="trip-confirm" type="button" hidden>選擇該路線</button>
         <ol id="trip-steps"></ol>
       </section>
       <section aria-label="轉乘推薦">
@@ -133,6 +141,7 @@
           <span><i class="dot gray" aria-hidden="true"></i>停用／待更新</span>
         </div>
         <button id="fit-data" type="button" disabled>縮放至資料範圍</button>
+        <button id="trip-brightness" type="button" aria-pressed="false" hidden>恢復地圖亮度，調暗路線</button>
       </div>
       <p id="map-status" role="status"></p>
     </section>

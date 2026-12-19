@@ -46,7 +46,7 @@ def services(snapshot, schedule, positions, now):
             eta = row.get("adjusted_eta_seconds", row["eta_seconds"])
             departure = ceil(eta - age) if eta is not None else None
             routes[key].append((row["sequence"], props["name"], point, departure, row["route_name"]))
-    for (city, _, direction), route in routes.items():
+    for (city, route_id, direction), route in routes.items():
         route.sort(key=lambda item: item[0])
         # 各站倒數可能分屬不同車輛，僅用上車站的倒數，沿站序推算行車時間。
         stops = []
@@ -54,7 +54,7 @@ def services(snapshot, schedule, positions, now):
         for _, name, point, departure, label in route:
             if stops:
                 offset += 15 + ceil(metres(stops[-1][1], point) * 1.2 / 6)
-            stops.append((name, point, offset, departure, city, direction))
+            stops.append((name, point, offset, departure, city, direction, route_id))
         rides.append((None, "公車 " + label, stops))
 
     for feature in snapshot["youbike"]["features"]:
@@ -111,7 +111,10 @@ def prepare_boarding(rides, walking):
                 time = stops[index][3]
                 if time is None or time < 0:
                     continue
-            boarding["metro" if rail else "bus", name, point].append((time, mode, index, stops))
+            options = boarding["metro" if rail else "bus", name, point]
+            options.append((time, mode, index, stops))
+            if not rail and len(stops[index]) > 7:
+                options.extend((later, mode, index, stops) for later in stops[index][7] if later > time)
     for key, options in boarding.items():
         if not walking:
             nearby[cell(key[2])].add(key)
@@ -125,7 +128,8 @@ def prepare_boarding(rides, walking):
     return boarding, nearby, destinations
 
 
-def plan(start, end, buses, metro, bikes, rides, *, walking=None, prepared=None, excluded=frozenset(), require_ride=False):
+def plan(start, end, buses, metro, bikes, rides, *, walking=None, prepared=None, excluded=frozenset(), require_ride=False,
+         onboard=(), bike_costs=None):
     start, end = tuple(start), tuple(end)
     rentals = [] if "YouBike" in excluded else [(name, point) for name, point, rent, _ in bikes if rent]
     returns = [(name, point) for name, point, _, slots in bikes if slots]
@@ -145,6 +149,8 @@ def plan(start, end, buses, metro, bikes, rides, *, walking=None, prepared=None,
             nearby[cell(point)].add(("bike", name, point))
 
     direct = walking.direct if walking else {"path": [start, end], "walk_seconds": walk(start, end)}
+    if onboard:
+        direct = None
     best = float("inf") if require_ride or not direct else direct["walk_seconds"]
     result = [dict(direct, mode="步行", name="目的地", end=best)] if direct else []
     queue, times, serial = [], {}, count()
@@ -170,8 +176,11 @@ def plan(start, end, buses, metro, bikes, rides, *, walking=None, prepared=None,
         if arrival < best and arrival < times.get(target, best):
             offer(target, arrival, path + [dict(edge, mode="步行", name=name, end=arrival)])
 
-    # 起點不設名額。只略過無可搭班次的站牌。
-    if walking:
+    # 同車的每個可下車站只需一次入列，乘車途中不能直接步行或租車。
+    if onboard:
+        for index, step in enumerate(onboard):
+            offer(("off", "", tuple(step["point"])), step["end"], list(onboard[:index+1]))
+    elif walking:
         for pt in walking.initial:
             for ident in walking.ids.get(pt, ()):
                 for kind, name, point in destinations.get(ident, ()):
@@ -180,7 +189,7 @@ def plan(start, end, buses, metro, bikes, rides, *, walking=None, prepared=None,
     else:
         for kind, name, point in boarding:
             approach(kind, name, point, start, 0, [])
-    for name, point in rentals:
+    for name, point in (() if onboard else rentals):
         approach("bike", name, point, start, 0, [])
 
     bike_starts = []
@@ -216,19 +225,27 @@ def plan(start, end, buses, metro, bikes, rides, *, walking=None, prepared=None,
                             approach(next_kind, target, dest, point, at, path)
         elif kind == "bike":
             # 較早的租借點若已能騎到此處，直接從該點騎往任意還車站都不會更慢。
-            if any(t + ceil(metres(p, point) * 1.25 / 4.2) <= at for t, p in bike_starts):
+            if any(not revised and t + ceil(metres(p, point) * 1.25 / 4.2) <= at
+                   for t, p, revised in bike_starts) and not any(src==point for src,_ in bike_costs or ()):
                 continue
-            bike_starts.append((at, point))
+            bike_starts.append((at, point, any(src==point for src,_ in bike_costs or ())))
             for target, dest in returns:
                 if dest == point:
                     continue
-                arrival = at + 75 + ceil(metres(point, dest) * 1.25 / 4.2)
+                cost = (bike_costs or {}).get((point, dest))
+                arrival = at + 75 + (cost if cost is not None else ceil(metres(point, dest) * 1.25 / 4.2))
                 if arrival < times.get(("off", "", dest), best):
                     offer(("off", "", dest), arrival, path + [leg("YouBike", target, [point, dest], arrival)])
         else:
             for departure, mode, index, stops in boarding[key]:
                 if departure >= best:
                     break
+                # 延誤中的同車下游倒數不是另一班可以超車的班次。
+                if (onboard and len(path)>=2 and path[-2].get("aboard") and
+                        mode==path[-2]["mode"] and point==tuple(path[-2]["point"]) and
+                        (kind=="metro" or tuple(stops[index][4:7])==tuple(
+                            path[-2].get(k) for k in ("city","direction","route_id")))):
+                    continue
                 if departure < at or route_family(mode) in excluded:
                     continue
                 coords = [point]
@@ -249,6 +266,8 @@ def plan(start, end, buses, metro, bikes, rides, *, walking=None, prepared=None,
                         ride["via"] = via.copy()
                         if kind == "bus" and len(stops[index]) >= 6:
                             ride["city"], ride["direction"] = stops[index][4:6]
+                            if len(stops[index]) > 6:
+                                ride["route_id"] = stops[index][6]
                         offer(("off", "", dest), arrival, path + [ride])
     if best == float("inf"):
         return None
