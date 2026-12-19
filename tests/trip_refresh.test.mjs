@@ -85,3 +85,28 @@ test("即時差距僅 25 秒，顯示兩條路線的分秒與節省時間",async
  await s.cycle({...result,original:{...original,seconds:506},alternative:{...alternative,seconds:481},saving:25});
  assert.match(s.btn("saving").textContent,/8 分 26 秒.*8 分 1 秒.*25 秒/s);
 });
+
+test("同車途中站只有時間站名，換車及終點保留路線且連號",async t=>{
+ const s=await setup(t,{...route,legs:[first,second,{...last,ride_id:2}]});
+ const rows=s.btn("steps").children;
+ assert.equal(rows[0].className,"via-stop");
+ assert.match(rows[0].textContent,/^\d+:\d+\s+乙$/);
+ assert.match(rows[1].textContent,/公車 1 → 丙/);
+ assert.deepEqual(rows.slice(1).map(r=>r.value),[1,2]);
+ assert.equal(app.isViaStop({...first,mode:"捷運 O 往迴龍"},{...second,mode:"捷運 O 往迴龍"}),true);
+ assert.equal(app.isViaStop(first,{...second,direction:"1"}),false);
+ assert.equal(app.isViaStop(first,{...second,mode:"步行"}),false);
+});
+
+test("左欄可重複收放，保留選點並更新地圖大小",()=>{
+ let count=0;
+ const button={setAttribute(k,v){this[k]=v}}, panel={hidden:false, value:"選定位置"};
+ app.bindRoutePanel(button,panel,()=>count++);
+ for(const hidden of [true,false]){
+   button.onclick();
+   assert.equal(panel.hidden,hidden);
+   assert.equal(button["aria-expanded"],String(!hidden));
+   assert.equal(panel.value,"選定位置");
+ }
+ assert.equal(count,2);
+});

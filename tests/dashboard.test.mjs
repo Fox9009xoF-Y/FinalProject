@@ -7,18 +7,17 @@ import * as basemap from "../basemap.mjs";
 const require = createRequire(import.meta.url);
 const { bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures } = require("../frontend/app.js");
 
-test("轉乘推薦可選地圖起終點、設定起點抵達時間並在頁首顯示估算路線", () => {
+test("最快路線使用舊轉乘表單式起終點，頁面移除重複搜尋與情境回放", () => {
   const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
   const app = readFileSync(new URL("../frontend/app.js", import.meta.url), "utf8");
-  assert.match(html, /<summary>轉乘推薦<\/summary>/);
-  assert.match(html, /id="pick-journey-origin"/);
-  assert.match(html, /id="pick-journey-destination"/);
-  assert.match(html, /name="available_in_minutes"/);
-  assert.match(html, />開始搜尋<\/button>/);
-  assert.match(html, /id="journey-summary"/);
-  assert.match(app, /\/api\/journey/);
-  assert.match(app, /journey-route/);
-  assert.match(app, /journeyPickTarget/);
+  assert.doesNotMatch(html, /journey-form|轉乘推薦|交通情境|歷史塞車時間軸|scenario-buttons|resume-live/);
+  assert.doesNotMatch(app, /journeyPickTarget|replay-catalog|pick-journey-|journey-form/);
+  for (const [id, label] of [["start","起點"],["end","終點"]]) {
+    assert.ok(html.includes('id="trip-'+id+'-value"'));
+    assert.ok(html.includes('在地圖選'+label+'</button>'));
+  }
+  assert.match(html, /id="trip-offer"/);
+  assert.match(html, /id="mrt-crowding-frame"/);
 });
 
 test("轉乘推薦仍載入實際捷運路網並以路網資料配對即時列車", () => {
@@ -46,7 +45,7 @@ test("dashboard shows revised arrival without a road speed legend or the left tr
   const css = await readFile(new URL("../frontend/style.css", import.meta.url), "utf8");
   assert.match(html, /<h1>雙北轉乘服務網站<\/h1>/);
   assert.doesNotMatch(html, /mrt-schedule-list|mrt-schedule-status|speed-labels/);
-  assert.match(html, /<summary>轉乘推薦<\/summary>/);
+  assert.match(html, /aria-controls="route-panel"/);
   assert.doesNotMatch(html, /mrt-transfer-form|查詢捷運轉乘/);
   assert.match(html, /mrt-schedule-toggle/);
   assert.match(css, /height:\s*100dvh/);
@@ -513,7 +512,8 @@ test("情境走廊與回放查詢只經過後端", () => {
   assert.equal(replayUrl("2026-12-04T07:30:00+08:00"),
                "/api/replay?timestamp=2026-12-04T07%3A30%3A00%2B08%3A00");
   const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
-  for (const id of ["morning", "parallel", "night", "replay-slider", "advice-form"]) {
-    assert.match(html, new RegExp(`id="${id}"`));
+  assert.match(html, /id="advice-form"/);
+  for (const id of ["morning", "parallel", "night", "replay-slider"]) {
+    assert.doesNotMatch(html, new RegExp(`id="${id}"`));
   }
 });

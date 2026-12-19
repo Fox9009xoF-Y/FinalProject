@@ -201,3 +201,5 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - [x] 補六站驗收程式整合測試，實際套用 render_routes、驗證最終站名與時間欄位及 API 輸入。
 
 - [x] 以公車 22 驗收發現的 25 秒差距補測，提示與地圖比較顯示分秒，途中保留精度，再執行兩套測試。
+
+- [ ] 2026-12-19 左欄整合。以本次需求取代舊測試中強制出現轉乘推薦、情境及時間軸的 HTML 規格，保留其餘測試及 VERIFY.md。先驗證移除與避免回放清單請求、原轉乘表單式起終點、途中站顯示與跨班次編號、側欄收合重繪。執行 node --test tests/*.test.mjs、python -B -m unittest discover -s tests -v。
