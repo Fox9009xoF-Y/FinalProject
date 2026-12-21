@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>雙北轉乘服務網站</title>
-  <link rel="stylesheet" href="./style.css?v=routePanel1">
-  <script defer src="./app.js?v=tripTimes3"></script>
+  <link rel="stylesheet" href="./style.css?v=busDock1">
+  <script defer src="./app.js?v=busDock1"></script>
 </head>
 <body>
   <header class="top">
@@ -67,8 +67,9 @@
     </aside>
     <div class="trip-map">
     <div id="trip-banner" hidden>
-      <strong id="trip-time"></strong><span id="trip-next"></span><button type="button" id="trip-arrived">已抵達</button>
+      <strong id="trip-time"></strong><span id="trip-next"></span><button type="button" id="trip-arrived">我到了，下一步</button>
     </div>
+    <div class="map-workspace">
     <section class="map-panel" aria-label="雙北地圖">
       <div id="map"></div>
       <div class="basemap-controls">
@@ -109,6 +110,11 @@
       </div>
       <p id="map-status" role="status"></p>
     </section>
+    <aside id="bus-info" aria-label="公車資訊" hidden>
+      <div class="bus-heading"><strong>公車資訊</strong><button type="button" id="bus-info-close">關閉</button></div>
+      <div id="bus-info-body"></div>
+    </aside>
+    </div>
     </div>
   </main>
 </body>

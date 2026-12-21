@@ -810,6 +810,23 @@ function stepInstruction(legs, index, via, detail) {
   return text;
 }
 
+function busInfoPanel(panel, body, close, resize) {
+  panel.hidden = false;
+  resize();
+  function remove() {
+    if (panel.hidden) return;
+    panel.hidden = true;
+    body.replaceChildren();
+    resize();
+  }
+  close.onclick = remove;
+  return {
+    isOpen: () => !panel.hidden,
+    setDOMContent: content => body.replaceChildren(content),
+    remove
+  };
+}
+
 function bindRoutePanel(button, panel, resize) {
   button.onclick = () => {
     panel.hidden = !panel.hidden;
@@ -1381,7 +1398,7 @@ function startDashboard() {
         ]);
       }
       content.append(section);
-      if (selectedPoints.length === 1) pointPopup.setLngLat(feature.geometry.coordinates);
+      if (selectedPoints.length === 1) pointPopup.setLngLat?.(feature.geometry.coordinates);
     }
     if (content.childElementCount) {
       pointPopup.setDOMContent(content);
@@ -1646,7 +1663,10 @@ function startDashboard() {
             const vehicle = points.find(feature => feature.layer.source === "bus_vehicles");
             if (vehicle) showSelectedBusRoute(vehicle.properties);
             pointPopup?.remove();
-            pointPopup = new window.maplibregl.Popup({ closeOnClick: false })
+            pointPopup = vehicle ? busInfoPanel(
+              document.getElementById("bus-info"), document.getElementById("bus-info-body"),
+              document.getElementById("bus-info-close"), () => map.resize()
+            ) : new window.maplibregl.Popup({ closeOnClick: false })
               .setLngLat(event.lngLat).addTo(map);
             updatePointPopup();
             return;
@@ -1678,7 +1698,7 @@ function startDashboard() {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { bindRoutePanel, isViaStop, bindTrip, watchTrip, locateRide, fasterOption, bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures,
+  module.exports = { busInfoPanel, bindRoutePanel, isViaStop, bindTrip, watchTrip, locateRide, fasterOption, bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures,
     bindPointLayers, bindMetroView, metroFitPadding, vehicleDetails, arrivalDetails, pointSourceData,
     addMapLayers, mapHits, updateMetroStationStyle, scheduleView, trainPositions, keepMissingTrains,
     prepareMetroTrainTracks, bindCrowdingEmbed, selectVehicleRoute };

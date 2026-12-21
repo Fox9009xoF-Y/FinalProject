@@ -90,6 +90,57 @@ def transit_shape(paths, start, end, tolerance):
     return result
 
 
+def metro_shape(paths, start, end, tolerance):
+    paths = [p for p in paths if len(p) >= 2]
+    if not paths:
+        return []
+    # 每站固定投影到最近軌道，避免上下游各自選中不同分段。
+    def locate(point):
+        return min((_position_on_line(point, path), i) for i, path in enumerate(paths))
+
+    (a, first), (b, last) = locate(start), locate(end)
+    if max(a[0], b[0]) > tolerance:
+        return []
+    if first == last:
+        return _clip_line(paths[first], start, end)
+
+    # 支線端點可能落在主線中段。僅容許 3 公尺內的測繪誤差。
+    junctions = {tuple(point) for path in paths for point in (path[0], path[-1])}
+    edges = {}
+    for i, path in enumerate(paths):
+        nodes = []
+        for key in junctions:
+            gap, offset, _ = _position_on_line(key, path)
+            if gap <= 3:
+                nodes.append((offset, key))
+        if i == first:
+            nodes.append((a[1], tuple(a[2])))
+        if i == last:
+            nodes.append((b[1], tuple(b[2])))
+        nodes.sort()
+        for (x, u), (y, v) in zip(nodes, nodes[1:]):
+            edges.setdefault(u, []).append((v, y-x, path))
+            edges.setdefault(v, []).append((u, y-x, path))
+
+    queue = [(0, tuple(a[2]), [])]
+    visited = set()
+    while queue:
+        length, key, shape = heappop(queue)
+        if key in visited:
+            continue
+        visited.add(key)
+        if key == tuple(b[2]):
+            if len(shape) < 2:
+                return []
+            shape[0], shape[-1] = a[2], b[2]
+            return shape
+        for target, cost, path in edges.get(key, []):
+            if target not in visited:
+                section = _clip_line(path, key, target)
+                heappush(queue, (length + cost, target, shape + section[1:] if shape else section))
+    return []
+
+
 def render_routes(routes, mrt, buses, router=road):
     tracks = {f["id"]: _lines(f["geometry"]) for f in
               (mrt or {}).get("mrt_routes", {}).get("features", [])}
@@ -112,7 +163,7 @@ def render_routes(routes, mrt, buses, router=road):
                 continue
             for name, point, seconds in leg.get("via", [(leg["name"], end, leg["end"])]):
                 if mode.startswith("捷運 "):
-                    path = transit_shape(tracks.get(mode.split()[1], []), start, point, 350)
+                    path = metro_shape(tracks.get(mode.split()[1], []), start, point, 350)
                 elif mode.startswith("公車 "):
                     label = _route_key(mode[3:])
                     paths = [line for (city, key, direction), lines in bus_paths.items()

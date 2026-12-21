@@ -27,7 +27,7 @@ ROUTE_NAME_CODES = {
     "淡水線": "R", "信義線": "R", "信義線東延段": "R",
     "新店線": "G", "碧潭支線": "G", "松山線": "G",
     "蘆洲線": "O", "新莊線": "O", "中和線": "O",
-    "板橋線": "BL", "南港線": "BL", "小南門線": "BL",
+    "板橋線": "BL", "南港線": "BL", "小南門線": "G",
     "環狀線": "Y",
 }
 
@@ -89,6 +89,17 @@ def actual_route_features(source):
                 continue
             grouped[line].append([list(twd97_to_wgs84(float(point[0]), float(point[1])))
                                   for point in part])
+    # 僅在原始測繪端點仍相符時補上永寧延伸段與古亭站內軌道。
+    supplement = Path(__file__).resolve().parents[1] / "data" / "mrt_track_supplements.json"
+    tracks = json.loads(supplement.read_text(encoding="utf-8"))
+    for part in grouped["BL"]:
+        if [round(v, 5) for v in part[0]] == [121.43564, 24.9664]:
+            part[:0] = tracks["BL"]["coordinates"]
+    north = next((p for p in grouped["O"] if [round(v, 5) for v in p[-1]] == [121.52244, 25.02705]), None)
+    south = next((p for p in grouped["O"] if [round(v, 5) for v in p[0]] == [121.52268, 25.02672]), None)
+    if north and south:
+        north[-1:] = tracks["O"]["coordinates"]
+        south[0] = north[-1]
     routes = []
     for line, (name, color) in LINES.items():
         coordinates = grouped.get(line, [])
