@@ -603,6 +603,13 @@ function watchTrip(tick, start = setInterval, stop = clearInterval) {
   return () => stop(id);
 }
 
+function subscribeDashboard(showLive, showMetro, showError, connect = url => new EventSource(url)) {
+  const stream = connect("/api/live-stream");
+  stream.addEventListener("live", event => showLive(JSON.parse(event.data)));
+  stream.addEventListener("metro", event => showMetro(JSON.parse(event.data)));
+  stream.addEventListener("error", showError);
+}
+
 function shiftLeg(leg, delta) {
   const shifted = {...leg, end:leg.end + delta};
   if (leg.depart != null) shifted.depart = leg.depart + delta;
@@ -1307,7 +1314,7 @@ function startDashboard() {
   const layerControls = Object.fromEntries([...POINT_LAYERS, ...MRT_LAYERS]
     .map(id => [id, document.getElementById("layer-" + id)]));
   const state = { snapshot: null, map: null,
-    mapReady: false, viewRevision: 0, adviceRevision: 0, adviceRoute: EMPTY,
+    mapReady: false, adviceRevision: 0, adviceRoute: EMPTY,
     mrtLayers: {}, metroOnly: false };
   bindRoutePanel(ui["route-toggle"], ui["route-panel"], () => state.map?.resize());
   const shownFeatures = () => {
@@ -1333,14 +1340,12 @@ function startDashboard() {
   bindCrowdingEmbed(ui["mrt-crowding-line"], ui["mrt-crowding-frame"], ui["mrt-crowding-link"]);
 
   const metroMap = getJson("/api/mrt-map");
-  async function refreshMrtSchedule() {
-    const result = await getJson("/api/mrt-schedule").catch(() => ({ status: "unavailable", trains: [] }));
+  function showMrtSchedule(result) {
     const received = performance.now();
     trainSnapshot = keepMissingTrains(trainSnapshot, result, (received - scheduleReceived) / 1000);
     scheduleReceived = received;
     if (state.mrtLayers.mrt_routes) trainSnapshot = prepareMetroTrainTracks(trainSnapshot, state.mrtLayers.mrt_routes);
     updatePointPopup();
-    setTimeout(refreshMrtSchedule, 5_000);
   }
 
   function animateTrains(frame) {
@@ -1497,17 +1502,6 @@ function startDashboard() {
       ui["snapshot-status"].textContent = `即時 ${formatTime(snapshot.timestamp)} · ${corridorCount} 條有觀測走廊 · ${displayCount} 站` +
         (stale ? ` · ${stale} 個來源尚無新鮮資料` : "");
     paintMap();
-  }
-
-  async function refreshView() {
-    const revision = ++state.viewRevision;
-    const url = "/api/live";
-    try {
-      const snapshot = await getJson(url);
-      if (revision === state.viewRevision) showSnapshot(snapshot);
-    } catch (error) {
-      if (revision === state.viewRevision) ui["snapshot-status"].textContent = error.message;
-    }
   }
 
   function invalidateAdvice() {
@@ -1691,16 +1685,16 @@ function startDashboard() {
   }
 
   if (params.get("offline") === "1") document.body.dataset.offline = "true";
-  refreshView();
-  refreshMrtSchedule();
+  subscribeDashboard(showSnapshot, showMrtSchedule, () => {
+    ui["snapshot-status"].textContent = "即時資料連線中斷，正在重新連線…";
+  });
   setupMap();
-  setInterval(refreshView, 45_000);
 }
 
 if (typeof module !== "undefined") {
   module.exports = { busInfoPanel, bindRoutePanel, isViaStop, bindTrip, watchTrip, locateRide, fasterOption, bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures,
     bindPointLayers, bindMetroView, metroFitPadding, vehicleDetails, arrivalDetails, pointSourceData,
     addMapLayers, mapHits, updateMetroStationStyle, scheduleView, trainPositions, keepMissingTrains,
-    prepareMetroTrainTracks, bindCrowdingEmbed, selectVehicleRoute };
+    prepareMetroTrainTracks, bindCrowdingEmbed, selectVehicleRoute, subscribeDashboard };
 }
 if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", startDashboard);

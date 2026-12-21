@@ -51,6 +51,7 @@ class WebsiteServer(uvicorn.Server):
 if __name__ == "__main__":
     if "--ask-openfun-token" in sys.argv[1:]:
         prepare_openfun_token()
-    server = WebsiteServer(uvicorn.Config("backend.main:app", host="127.0.0.1", port=8000), page="/?view=all")
+    config = uvicorn.Config("backend.main:app", host="127.0.0.1", port=8000, timeout_graceful_shutdown=5)
+    server = WebsiteServer(config, page="/?view=all")
     server.run()
     sys.exit(0 if server.started else 1)
