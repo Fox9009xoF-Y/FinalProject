@@ -8,6 +8,17 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class WebsiteLauncherTest(unittest.TestCase):
+    def test_script_bounds_shutdown_wait_with_open_streams(self):
+        import runpy
+        import uvicorn
+
+        def run(server):
+            self.assertEqual(server.config.timeout_graceful_shutdown, 5)
+            server.started = True
+
+        with patch.object(uvicorn.Server, "run", autospec=True, side_effect=run), self.assertRaises(SystemExit):
+            runpy.run_path(str(ROOT / "launch_website.py"), run_name="__main__")
+
     def test_windows_entry_point(self):
         script = (ROOT / "啟動網站.cmd").read_text(encoding="ascii")
         self.assertIn('pushd "%~dp0"', script)
