@@ -7,6 +7,39 @@ import * as basemap from "../basemap.mjs";
 const require = createRequire(import.meta.url);
 const { bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures } = require("../frontend/app.js");
 
+test("即時資料共用 SSE 連線並在重連後套用快照，行程檢查維持 180 秒", () => {
+  const { subscribeDashboard, watchTrip } = require("../frontend/app.js");
+  const app = readFileSync(new URL("../frontend/app.js", import.meta.url), "utf8");
+  assert.doesNotMatch(app, /getJson\("\/api\/(?:live|mrt-schedule)"\)|setInterval\(refreshView/);
+  assert.match(app, /subscribeDashboard\(showSnapshot, showMrtSchedule,/);
+  assert.match(app, /watchTrip\(recheck\)/);
+  const handlers = new Map();
+  const calls = [];
+  const stream = { addEventListener: (name, handler) => handlers.set(name, handler) };
+  subscribeDashboard(data => calls.push(["live", data]), data => calls.push(["metro", data]),
+    () => calls.push(["error"]), url => {
+      assert.equal(url, "/api/live-stream");
+      return stream;
+    });
+  const send = (name, data) => handlers.get(name)({data: JSON.stringify(data)});
+  send("live", {timestamp: 1});
+  send("metro", {trains: []});
+  handlers.get("error")();
+  send("live", {timestamp: 2});
+  send("metro", {trains: ["updated"]});
+  assert.deepEqual(calls, [["live", {timestamp: 1}], ["metro", {trains: []}], ["error"],
+    ["live", {timestamp: 2}], ["metro", {trains: ["updated"]}]]);
+  let tick;
+  const stop = watchTrip(() => calls.push(["recheck"]), (callback, delay) => {
+    assert.equal(delay, 180000);
+    tick = callback;
+    return 1;
+  }, id => assert.equal(id, 1));
+  tick();
+  assert.deepEqual(calls.at(-1), ["recheck"]);
+  stop();
+});
+
 test("最快路線使用舊轉乘表單式起終點，頁面移除重複搜尋與情境回放", () => {
   const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
   const app = readFileSync(new URL("../frontend/app.js", import.meta.url), "utf8");
