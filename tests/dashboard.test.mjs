@@ -5,6 +5,68 @@ import { createRequire } from "node:module";
 import * as basemap from "../basemap.mjs";
 
 const require = createRequire(import.meta.url);
+
+function dashboardClient(t, hostname) {
+  const { subscribeDashboard } = require("../frontend/app.js");
+  const previous = globalThis.location;
+  globalThis.location = { hostname };
+  t.after(() => {
+    if (previous === undefined) delete globalThis.location;
+    else globalThis.location = previous;
+  });
+  const timers = new Map();
+  t.mock.method(globalThis, "setInterval", (callback, delay) => {
+    assert.ok(!timers.has(delay));
+    timers.set(delay, callback);
+    return delay;
+  });
+  t.mock.method(globalThis, "clearInterval", id => timers.delete(id));
+  const fetch = t.mock.method(globalThis, "fetch", async path => Response.json({path}));
+  const handlers = new Map();
+  const received = [];
+  subscribeDashboard(data => received.push(data.path), data => received.push(data.path),
+    () => received.push("error"), url => {
+      assert.equal(url, "/api/live-stream");
+      return { addEventListener: (name, handler) => handlers.set(name, handler) };
+    });
+  return { timers, fetch, handlers, received };
+}
+
+test("Quick Tunnel 開頁立即並行讀取兩份快照，定時重試且不重疊", async t => {
+  const { timers, fetch, handlers, received } = dashboardClient(t, "demo.trycloudflare.com");
+  assert.equal(handlers.size, 0);
+  assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0]).sort(), ["/api/live", "/api/mrt-schedule"]);
+  assert.deepEqual([...timers.keys()].sort((a,b) => a-b), [5000, 45000]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual([...received].sort(), ["/api/live", "/api/mrt-schedule"]);
+  fetch.mock.mockImplementationOnce(async () => { throw Error("offline"); });
+  await timers.get(45000)();
+  assert.equal(received.at(-1), "error");
+  await timers.get(45000)();
+  assert.equal(received.at(-1), "/api/live");
+  let resolveRequest;
+  fetch.mock.mockImplementationOnce(() => new Promise(resolve => { resolveRequest = resolve; }));
+  const slow = timers.get(5000)();
+  await timers.get(5000)();
+  assert.equal(fetch.mock.callCount(), 5);
+  resolveRequest(Response.json({path:"metro"}));
+  await slow;
+  assert.equal(received.at(-1), "metro");
+});
+
+test("一般網址優先 SSE，斷線時啟用一次備援，恢復後捨棄晚到的舊快照", async t => {
+  const { timers, fetch, handlers, received } = dashboardClient(t, "demo.trycloudflare.com.example.org");
+  assert.equal(fetch.mock.callCount(), 0);
+  handlers.get("error")();
+  handlers.get("error")();
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(timers.size, 2);
+  handlers.get("live")({data:'{"path":"new"}'});
+  handlers.get("metro")({data:'{"path":"train"}'});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(timers.size, 0);
+  assert.deepEqual(received.slice(-2), ["new", "train"]);
+});
 const { bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures } = require("../frontend/app.js");
 
 test("即時資料共用 SSE 連線並在重連後套用快照，行程檢查維持 180 秒", () => {
