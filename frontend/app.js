@@ -379,7 +379,7 @@ async function getJson(path, options = {}) {
   const response = await fetch(path, { cache: "no-store", ...options });
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw Error(typeof error.detail === "string" ? error.detail : "資料服務暫時不可用");
+    throw Error(typeof error.detail === "string" ? error.detail : `HTTP ${response.status}`);
   }
   return response.json();
 }
@@ -603,6 +603,65 @@ function watchTrip(tick, start = setInterval, stop = clearInterval) {
   return () => stop(id);
 }
 
+function sourceWarnings(name, data) {
+  if (name === "metro") {
+    const reasons = {unauthorized:"驗證失敗（401）", forbidden:"權限不足（403）",
+      rate_limited:"超過流量限制（429）", network:"連線失敗", timeout:"連線逾時",
+      response_format:"來源格式錯誤", upstream:"來源服務異常"};
+    const failure = Object.values(data.arrival ?? {}).find(line => line.status === "error");
+    if (failure) return reasons[failure.reason] ?? "到站資料暫時無法取得";
+    return data.status === "unavailable" ? "班表暫時無法取得" : "";
+  }
+  const feeds = {buses:"公車定位", bus_vehicles:"公車圖層", etas:"公車到站",
+    bus_stops:"公車站牌", taipei:"臺北 YouBike", new_taipei:"新北 YouBike"};
+  return Object.entries(data.source_status ?? {}).filter(([, source]) => source.error)
+    .map(([id, source]) => feeds[id] + " " + source.error.replaceAll("TimeoutError", "連線逾時")
+      .replaceAll("new_taipei", "新北").replaceAll("taipei", "臺北")).join("、");
+}
+
+function dashboardUpdates(status, renderLive, renderMetro) {
+  const labels = {live: "公車／YouBike", metro: "捷運", stream: "即時推播"};
+  const errors = new Map();
+  function report(name, message) {
+    if (message) errors.set(name, labels[name] + "：" + message);
+    else errors.delete(name);
+    status.textContent = [...errors.values()].join(" · ");
+  }
+  function error(name, cause) {
+    let message = cause.message;
+    if (cause.name === "AbortError") message = "請求逾時";
+    if (cause instanceof SyntaxError) message = "回應不是有效的 JSON，請確認登入狀態";
+    if (cause instanceof TypeError) message = "網路連線失敗";
+    report(name, message);
+  }
+  function apply(name, data, valid, render) {
+    if (!valid) {
+      report(name, "資料格式錯誤");
+      return;
+    }
+    try {
+      render(data);
+      report(name, sourceWarnings(name, data));
+    } catch {
+      report(name, "畫面更新失敗");
+    }
+  }
+  return {
+    error,
+    connected: () => report("stream", ""),
+    live(data) {
+      const valid = [...POINT_LAYERS, "corridors"].every(key =>
+        Array.isArray(data?.[key]?.features) && data[key].features.every(f => f?.properties && f.geometry));
+      apply("live", data, valid, renderLive);
+    },
+    metro(data) {
+      const valid = Array.isArray(data?.trains) && data.trains.every(train => train?.id != null &&
+        (Array.isArray(train.motion) || (train.position_kind === "station" && Array.isArray(train.coordinates))));
+      apply("metro", data, valid, renderMetro);
+    },
+  };
+}
+
 function pollSnapshot(path, interval, display, showError) {
   let pending = null;
   async function refresh() {
@@ -613,8 +672,8 @@ function pollSnapshot(path, interval, display, showError) {
     try {
       const snapshot = await getJson(path, { signal: controller.signal });
       if (!controller.signal.aborted) display(snapshot);
-    } catch {
-      if (pending) showError();
+    } catch (error) {
+      if (pending) showError(error);
     } finally {
       clearTimeout(timeout);
       pending = null;
@@ -629,12 +688,12 @@ function pollSnapshot(path, interval, display, showError) {
   };
 }
 
-function subscribeDashboard(showLive, showMetro, showError, connect) {
+function subscribeDashboard(showLive, showMetro, showError, connect, connected = () => {}) {
   let stopPolling;
   function startPolling() {
     if (stopPolling) return;
-    const stopLive = pollSnapshot("/api/live", 45000, showLive, showError);
-    const stopMetro = pollSnapshot("/api/mrt-schedule", 5000, showMetro, showError);
+    const stopLive = pollSnapshot("/api/live", 45000, showLive, error => showError("live", error));
+    const stopMetro = pollSnapshot("/api/mrt-schedule", 5000, showMetro, error => showError("metro", error));
     stopPolling = () => {
       stopLive();
       stopMetro();
@@ -651,13 +710,21 @@ function subscribeDashboard(showLive, showMetro, showError, connect) {
   const stream = openStream("/api/live-stream");
   for (const [name, display] of [["live", showLive], ["metro", showMetro]]) {
     stream.addEventListener(name, event => {
-      const snapshot = JSON.parse(event.data);
+      let snapshot;
+      try {
+        snapshot = JSON.parse(event.data);
+      } catch (error) {
+        showError(name, error);
+        startPolling();
+        return;
+      }
       stopPolling?.();
+      connected();
       display(snapshot);
     });
   }
   stream.addEventListener("error", () => {
-    showError();
+    showError("stream", Error("連線中斷，暫用輪詢"));
     startPolling();
   });
 }
@@ -1355,12 +1422,68 @@ function bindTrip(map, onSelect, vehicles = () => []) {
   return pick;
 }
 
+function parseBasemapStyle(text) {
+  try {
+    const style = JSON.parse(text);
+    if (style?.version === 8 && style.sources && style.layers?.length) return style;
+  } catch {
+    // 舊版靜態頁或被截斷的內嵌設定改由同源端點載入。
+  }
+  return null;
+}
+
+async function loadBasemapStyle(text, load = getJson, wait = ms => new Promise(resolve => setTimeout(resolve, ms))) {
+  const embedded = parseBasemapStyle(text);
+  if (embedded) return embedded;
+  let delay = 1000;
+  while (true) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    try {
+      const style = await load("/basemap.style.json", {signal: controller.signal});
+      if (style?.version === 8 && style.sources && style.layers?.length) return style;
+    } catch {
+      // 等待下一次重試，交通圖層可繼續顯示。
+    } finally {
+      clearTimeout(timer);
+    }
+    await wait(delay);
+    delay = Math.min(delay * 2, 30000);
+  }
+}
+
+function retryBasemapSources(map, sources, status, schedule = setTimeout) {
+  const pending = new Map();
+  const attempts = new Map();
+  map.on("error", ({sourceId}) => {
+    const config = sources[sourceId];
+    if (!config || pending.has(sourceId)) return;
+    const count = attempts.get(sourceId) ?? 0;
+    attempts.set(sourceId, count + 1);
+    status.textContent = "部分底圖資源無法載入，正在重試…";
+    const timer = schedule(() => {
+      pending.delete(sourceId);
+      const source = map.getSource(sourceId);
+      if (config.url) source?.setUrl(config.url);
+      else if (config.tiles) source?.setTiles(config.tiles);
+    }, Math.min(1000 * 2 ** count, 30000));
+    pending.set(sourceId, timer);
+  });
+  map.on("sourcedata", ({sourceId, isSourceLoaded, sourceDataType}) => {
+    if (!attempts.has(sourceId) || !isSourceLoaded || sourceDataType !== "content") return;
+    clearTimeout(pending.get(sourceId));
+    pending.delete(sourceId);
+    attempts.delete(sourceId);
+    if (!attempts.size) status.textContent = "";
+  });
+}
+
 function startDashboard() {
   const params = new URLSearchParams(location.search);
   const ui = Object.fromEntries([
     "map", "map-status", "map-legend", "basemap", "basemap-theme", "fit-data",
     "snapshot-status", "advice-form", "advice-result", "request-advice", "route-panel", "route-toggle", "mrt-status", "metro-view",
-    "mrt-schedule-toggle",
+    "mrt-schedule-toggle", "update-errors", "basemap-status",
     "mrt-crowding-line", "mrt-crowding-frame", "mrt-crowding-link",
   ].map(id => [id, document.getElementById(id)]));
   const layerControls = Object.fromEntries([...POINT_LAYERS, ...MRT_LAYERS]
@@ -1392,11 +1515,11 @@ function startDashboard() {
   bindCrowdingEmbed(ui["mrt-crowding-line"], ui["mrt-crowding-frame"], ui["mrt-crowding-link"]);
 
   const metroMap = getJson("/api/mrt-map");
-  function showMrtSchedule(result) {
+  function renderMetro(result) {
     const received = performance.now();
-    trainSnapshot = keepMissingTrains(trainSnapshot, result, (received - scheduleReceived) / 1000);
+    const next = keepMissingTrains(trainSnapshot, result, (received - scheduleReceived) / 1000);
+    trainSnapshot = state.mrtLayers.mrt_routes ? prepareMetroTrainTracks(next, state.mrtLayers.mrt_routes) : next;
     scheduleReceived = received;
-    if (state.mrtLayers.mrt_routes) trainSnapshot = prepareMetroTrainTracks(trainSnapshot, state.mrtLayers.mrt_routes);
     updatePointPopup();
   }
 
@@ -1544,16 +1667,23 @@ function startDashboard() {
     updatePointPopup();
   }
 
-  function showSnapshot(snapshot) {
+  function renderLive(snapshot) {
+    const previous = state.snapshot;
     state.snapshot = snapshot;
+    try {
+      paintMap();
+    } catch (error) {
+      state.snapshot = previous;
+      paintMap();
+      throw error;
+    }
     const sources = Object.values(snapshot.source_status || {});
     const displayCount = snapshot.youbike.features.length;
     const corridorCount = snapshot.corridors.features.filter(f => f.properties.avg_speed != null ||
       f.properties.eta_stalled).length;
-      const stale = sources.filter(source => source.stale).length;
-      ui["snapshot-status"].textContent = `即時 ${formatTime(snapshot.timestamp)} · ${corridorCount} 條有觀測走廊 · ${displayCount} 站` +
-        (stale ? ` · ${stale} 個來源尚無新鮮資料` : "");
-    paintMap();
+    const stale = sources.filter(source => source.stale).length;
+    ui["snapshot-status"].textContent = `即時 ${formatTime(snapshot.timestamp)} · ${corridorCount} 條有觀測走廊 · ${displayCount} 站` +
+      (stale ? ` · ${stale} 個來源尚無新鮮資料` : "");
   }
 
   function invalidateAdvice() {
@@ -1651,14 +1781,16 @@ function startDashboard() {
       ]);
       const neutral = { version: 8, sources: {}, layers: [{ id: "background", type: "background",
         paint: { "background-color": "#20282d" } }] };
-      const style = document.body.dataset.offline === "true" ? neutral :
-        await getJson("/basemap.style.json").catch(() => neutral);
+      const offline = document.body.dataset.offline === "true";
+      const embedded = document.getElementById("basemap-style")?.textContent;
+      const style = offline ? neutral : parseBasemapStyle(embedded) ?? neutral;
       style.glyphs ??= "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf";
       const map = new window.maplibregl.Map({ container: ui.map, style, center: [121.52, 25.045],
         zoom: 11.4, dragPan: true, scrollZoom: true });
       state.map = map;
       map.addControl(new window.maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
-      map.on("error", () => { ui["map-status"].textContent = "部分底圖資源無法載入"; });
+      const basemapStatus = ui["basemap-status"];
+      if (!offline && style !== neutral) retryBasemapSources(map, style.sources, basemapStatus);
       map.once("style.load", () => {
         addVehicleImages(map, "bus", "#ffd169", "#13191d");
         addMapLayers(map);
@@ -1668,7 +1800,20 @@ function startDashboard() {
         }, [TRAIN_LAYER]);
         requestAnimationFrame(animateTrains);
         bindPointLayers(map, layerControls, onLayerChange);
-        if (style !== neutral) bindBasemapControls(map, ui.basemap, ui["basemap-theme"]);
+        if (style !== neutral) {
+          bindBasemapControls(map, ui.basemap, ui["basemap-theme"]);
+        } else if (!offline) {
+          basemapStatus.textContent = "正在重新載入底圖設定…";
+          loadBasemapStyle(embedded).then(restored => {
+            retryBasemapSources(map, restored.sources, basemapStatus);
+            for (const [id, config] of Object.entries(restored.sources)) map.addSource(id, config);
+            for (const layer of restored.layers) {
+              if (layer.id !== "background") map.addLayer(layer, "corridors");
+            }
+            bindBasemapControls(map, ui.basemap, ui["basemap-theme"]);
+            basemapStatus.textContent = "";
+          });
+        }
         state.mapReady = true;
         ui["map-status"].textContent = "";
         paintMap();
@@ -1737,9 +1882,9 @@ function startDashboard() {
   }
 
   if (params.get("offline") === "1") document.body.dataset.offline = "true";
-  subscribeDashboard(showSnapshot, showMrtSchedule, () => {
-    ui["snapshot-status"].textContent = "即時資料更新中斷，正在重試…";
-  });
+  const {live: showSnapshot, metro: showMrtSchedule, error, connected} =
+    dashboardUpdates(ui["update-errors"], renderLive, renderMetro);
+  subscribeDashboard(showSnapshot, showMrtSchedule, error, undefined, connected);
   setupMap();
 }
 
@@ -1747,6 +1892,7 @@ if (typeof module !== "undefined") {
   module.exports = { busInfoPanel, bindRoutePanel, isViaStop, bindTrip, watchTrip, locateRide, fasterOption, bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures,
     bindPointLayers, bindMetroView, metroFitPadding, vehicleDetails, arrivalDetails, pointSourceData,
     addMapLayers, mapHits, updateMetroStationStyle, scheduleView, trainPositions, keepMissingTrains,
-    prepareMetroTrainTracks, bindCrowdingEmbed, selectVehicleRoute, subscribeDashboard };
+    prepareMetroTrainTracks, bindCrowdingEmbed, selectVehicleRoute, subscribeDashboard,
+    dashboardUpdates, loadBasemapStyle, retryBasemapSources };
 }
 if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", startDashboard);

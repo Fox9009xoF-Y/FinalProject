@@ -16,6 +16,8 @@ body { margin: 0; color: var(--ink); background: #121a1e; height: 100dvh;
   padding: 1.05rem 1.4rem; border-bottom: 1px solid var(--stroke); }
 .top h1 { font-size: clamp(1.15rem, 2.2vw, 1.5rem); margin: 0; font-weight: 700; }
 .top p, .muted { margin: .25rem 0 0; color: var(--muted); font-size: .86rem; }
+.top p:empty { display: none; }
+#update-errors, #basemap-status { color: #ffd169; }
 .dashboard { display: grid; grid-template-columns: minmax(265px, 330px) minmax(0, 1fr); min-height: 0; }
 .sidebar { padding: 0 1.15rem; background: var(--panel); border-right: 1px solid var(--stroke);
   min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior: contain; }

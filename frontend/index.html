@@ -5,13 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>雙北轉乘服務網站</title>
   <link rel="stylesheet" href="./style.css?v=busDock1">
-  <script defer src="./app.js?v=busDock1"></script>
+  <script id="basemap-style" type="application/json"><!--BASEMAP_STYLE--></script>
+  <script defer src="./app.js?v=cf2"></script>
 </head>
 <body>
   <header class="top">
     <button type="button" id="route-toggle" aria-controls="route-panel" aria-expanded="true">收合側欄</button>
     <h1>雙北轉乘服務網站</h1>
     <p id="snapshot-status" class="muted" role="status">讀取即時快取…</p>
+    <p id="update-errors" role="status"></p>
+    <p id="basemap-status" role="status"></p>
   </header>
   <main class="dashboard">
     <aside id="route-panel" class="sidebar" aria-label="路線與轉乘資訊">
