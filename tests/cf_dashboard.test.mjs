@@ -2,6 +2,27 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import app from "../frontend/app.js";
 
+test("上游部分失敗時獨立標示原因，捷運無效動態不可覆蓋快照", () => {
+  const status = {textContent:""};
+  let metro;
+  const updates = app.dashboardUpdates(status, () => {}, data => { metro = data; });
+  const empty = {features:[]};
+  const live = {youbike:empty, corridors:empty, bus_stops:empty, bus_vehicles:empty};
+  updates.live({...live, source_status:{taipei:{error:"TimeoutError"}, bus_stops:{error:"HTTPError"}}});
+  assert.match(status.textContent, /臺北.*YouBike.*逾時/);
+  assert.match(status.textContent, /公車站牌.*HTTPError/);
+  const timetable = {trains:[], arrival:{BL:{status:"error", reason:"unauthorized"}}};
+  updates.metro(timetable);
+  assert.match(status.textContent, /捷運.*401/);
+  updates.live(live);
+  assert.doesNotMatch(status.textContent, /YouBike/);
+  assert.match(status.textContent, /401/);
+  updates.metro({trains:[{id:"bad"}]});
+  assert.equal(metro, timetable);
+  updates.metro({trains:[]});
+  assert.equal(status.textContent, "");
+});
+
 test("底圖內嵌優先，缺少設定時自動重試", async () => {
   const style = {version:8, sources:{openfreemap:{}}, layers:[{id:"background"}]};
   let requests = 0;
