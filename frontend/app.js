@@ -603,11 +603,63 @@ function watchTrip(tick, start = setInterval, stop = clearInterval) {
   return () => stop(id);
 }
 
-function subscribeDashboard(showLive, showMetro, showError, connect = url => new EventSource(url)) {
-  const stream = connect("/api/live-stream");
-  stream.addEventListener("live", event => showLive(JSON.parse(event.data)));
-  stream.addEventListener("metro", event => showMetro(JSON.parse(event.data)));
-  stream.addEventListener("error", showError);
+function pollSnapshot(path, interval, display, showError) {
+  let pending = null;
+  async function refresh() {
+    if (pending) return;
+    const controller = new AbortController();
+    pending = controller;
+    const timeout = setTimeout(() => controller.abort(), 30000);
+    try {
+      const snapshot = await getJson(path, { signal: controller.signal });
+      if (!controller.signal.aborted) display(snapshot);
+    } catch {
+      if (pending) showError();
+    } finally {
+      clearTimeout(timeout);
+      pending = null;
+    }
+  }
+  refresh();
+  const timer = setInterval(refresh, interval);
+  return () => {
+    clearInterval(timer);
+    pending?.abort();
+    pending = null;
+  };
+}
+
+function subscribeDashboard(showLive, showMetro, showError, connect) {
+  let stopPolling;
+  function startPolling() {
+    if (stopPolling) return;
+    const stopLive = pollSnapshot("/api/live", 45000, showLive, showError);
+    const stopMetro = pollSnapshot("/api/mrt-schedule", 5000, showMetro, showError);
+    stopPolling = () => {
+      stopLive();
+      stopMetro();
+      stopPolling = undefined;
+    };
+  }
+
+  const hostname = globalThis.location?.hostname ?? "";
+  if (hostname.endsWith(".trycloudflare.com") || (!connect && typeof EventSource === "undefined")) {
+    startPolling();
+    return;
+  }
+  const openStream = connect ?? (url => new EventSource(url));
+  const stream = openStream("/api/live-stream");
+  for (const [name, display] of [["live", showLive], ["metro", showMetro]]) {
+    stream.addEventListener(name, event => {
+      const snapshot = JSON.parse(event.data);
+      stopPolling?.();
+      display(snapshot);
+    });
+  }
+  stream.addEventListener("error", () => {
+    showError();
+    startPolling();
+  });
 }
 
 function shiftLeg(leg, delta) {
@@ -1686,7 +1738,7 @@ function startDashboard() {
 
   if (params.get("offline") === "1") document.body.dataset.offline = "true";
   subscribeDashboard(showSnapshot, showMrtSchedule, () => {
-    ui["snapshot-status"].textContent = "即時資料連線中斷，正在重新連線…";
+    ui["snapshot-status"].textContent = "即時資料更新中斷，正在重試…";
   });
   setupMap();
 }
