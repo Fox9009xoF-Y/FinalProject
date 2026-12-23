@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 from heapq import heappop, heappush
 from itertools import count
 
+from . import routing_startup
 from .journey import (_decode_polyline6, _best_route_part, _clip_line, _lines, _position_on_line,
                       _route_paths, _route_key, distance_m)
 
@@ -39,12 +40,14 @@ def _road(url, costing, start, end):
 
 
 def bike_seconds(start, end):
+    if not routing_startup.available():
+        return None
     return _route_data(os.environ.get("VALHALLA_URL", "http://127.0.0.1:8002"),
                        "bicycle", tuple(start), tuple(end))[1]
 
 
 def road(mode, start, end):
-    if start == end:
+    if start == end or not routing_startup.available():
         return []
     try:
         return _road(os.environ.get("VALHALLA_URL", "http://127.0.0.1:8002"),

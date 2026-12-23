@@ -51,6 +51,9 @@ class WebsiteServer(uvicorn.Server):
 if __name__ == "__main__":
     if "--ask-openfun-token" in sys.argv[1:]:
         prepare_openfun_token()
+    if "--start-routing" in sys.argv[1:]:
+        from backend.routing_startup import start_routing
+        start_routing()
     config = uvicorn.Config("backend.main:app", host="127.0.0.1", port=8000, timeout_graceful_shutdown=5)
     server = WebsiteServer(config, page="/?view=all")
     server.run()

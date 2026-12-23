@@ -31,6 +31,7 @@ from .routing_engine import ARRIVAL_GPS_MAX_AGE, POLL_INTERVAL_SECONDS, TrafficH
 from import_mrt_timetable import station_sequences
 from .trip import choices, services
 from .trip_refresh import refresh, Uncertain
+from . import routing_startup
 from .trip_shapes import render_routes, road
 from .walking_matrix import WalkingMatrixNotReadyError, WalkingTimeMatrix
 from .trip_walking import WalkingSearch
@@ -258,6 +259,8 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
         return bus_route_data
 
     def route_bike_on_local_roads(origin, destination):
+        if not routing_startup.available():
+            raise RuntimeError("本機路網尚未就緒")
         from build_spatial_matrix import Station, Valhalla
 
         router = Valhalla(os.environ.get("VALHALLA_URL", "http://127.0.0.1:8002"), 0.2, timeout=3)
