@@ -4,6 +4,10 @@ import {readFileSync} from "node:fs";
 import app from "../frontend/app.js";
 
 const button = () => ({setAttribute(k,v){this[k]=v}});
+test("直立收合仍保留下方操作列，不與可展開的地圖署名重疊", () => {
+  const css = readFileSync(new URL("../frontend/style.css",import.meta.url),"utf8");
+  assert.match(css, /orientation:\s*portrait[\s\S]*?\.dashboard:has\(#route-panel\[hidden\]\)\s*\{[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\) 50px/);
+});
 test("手機直立圖層只佔一半寬度，下方按鈕在路線區外可重新開啟", () => {
   const read = file => readFileSync(new URL("../frontend/"+file,import.meta.url),"utf8");
   assert.match(read("style.css"), /orientation:\s*portrait[\s\S]*?\.map-legend\s*\{[^}]*width:\s*102\.5px/);
