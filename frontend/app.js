@@ -953,16 +953,39 @@ function busInfoPanel(panel, body, close, resize) {
   };
 }
 
-function bindRoutePanel(button, panel, resize) {
+function panelSymbol(button, open, name) {
+  if (!button) return;
+  button.textContent = open ? "[-]" : "[+]";
+  button.setAttribute("aria-expanded", String(open));
+  button.setAttribute("aria-label", (open ? "收合" : "展開") + name);
+}
+
+function bindRoutePanel(button, panel, resize, mobile) {
+  panelSymbol(mobile, !panel.hidden, "側欄");
   button.onclick = () => {
     panel.hidden = !panel.hidden;
     button.setAttribute("aria-expanded", String(!panel.hidden));
     button.textContent = panel.hidden ? "展開側欄" : "收合側欄";
+    panelSymbol(mobile, !panel.hidden, "側欄");
     resize();
   };
+  if (mobile) mobile.onclick = button.onclick;
 }
 
-function bindTrip(map, onSelect, vehicles = () => []) {
+function bindLayerPanel(toggle, legend, mobile) {
+  function expand(open) {
+    legend.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.textContent = open ? "收合" : "圖層";
+    panelSymbol(mobile, open, "圖層");
+  }
+  expand(!legend.hidden);
+  toggle.onclick = () => expand(legend.hidden);
+  if (mobile) mobile.onclick = toggle.onclick;
+  return expand;
+}
+
+function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
   const element = id => document.getElementById("trip-" + id);
   const picks = [element("start"), element("end")];
   const search = element("search"), clear = element("clear"), info = element("info");
@@ -1125,18 +1148,21 @@ function bindTrip(map, onSelect, vehicles = () => []) {
       "circle-stroke-color": "#341633", "circle-stroke-width": 2 } });
 
   const toggle = element("layers"), legend = document.getElementById("map-legend");
-  function expand(open) {
-    legend.hidden = !open;
-    toggle.setAttribute("aria-expanded", String(open));
-    toggle.textContent = open ? "收合" : "圖層";
+  // 獨立使用路線模組時，仍可由導覽列控制圖層。
+  if (!expandLayers) {
+    expandLayers = open => {
+      legend.hidden = !open;
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.textContent = open ? "收合" : "圖層";
+    };
+    toggle.onclick = () => expandLayers(legend.hidden);
   }
-  toggle.onclick = () => expand(legend.hidden);
   brightness.onclick = () => {
     mapFirst = !mapFirst;
     draw();
   };
   function shade(show) {
-    if (toggle.hidden === show) expand(!show);
+    if (toggle.hidden === show) expandLayers(!show);
     toggle.hidden = !show;
     brightness.hidden = !routes.length;
     brightness.textContent = mapFirst ? "調暗地圖，突顯路線" : "恢復地圖亮度，調暗路線";
@@ -1491,7 +1517,14 @@ function startDashboard() {
   const state = { snapshot: null, map: null,
     mapReady: false, adviceRevision: 0, adviceRoute: EMPTY,
     mrtLayers: {}, metroOnly: false };
-  bindRoutePanel(ui["route-toggle"], ui["route-panel"], () => state.map?.resize());
+  bindRoutePanel(ui["route-toggle"], ui["route-panel"], () => state.map?.resize(),
+    document.getElementById("mobile-route-toggle"));
+  const toggle = document.getElementById("trip-layers");
+  const expand = bindLayerPanel(toggle, ui["map-legend"], document.getElementById("mobile-layers-toggle"));
+  window.matchMedia("(max-width: 730px) and (orientation: portrait)").addEventListener("change", event => {
+    if (!event.matches && toggle.hidden) expand(true);
+    state.map?.resize();
+  });
   const shownFeatures = () => {
     const data = { ...state.snapshot, ...state.mrtLayers };
     if (state.metroOnly) data.corridors = EMPTY;
@@ -1827,7 +1860,7 @@ function startDashboard() {
           }
           const elapsed = trainSnapshot.elapsed + (performance.now()-scheduleReceived)/1000;
           return trainPositions(trainSnapshot,elapsed).features.filter(f => f.properties.train_number);
-        });
+        }, expand);
         map.on("click", event => {
           if (pickTrip(event)) return;
           clearSelectedBusRoute();
@@ -1889,7 +1922,7 @@ function startDashboard() {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { busInfoPanel, bindRoutePanel, isViaStop, bindTrip, watchTrip, locateRide, fasterOption, bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures,
+  module.exports = { busInfoPanel, bindRoutePanel, bindLayerPanel, isViaStop, bindTrip, watchTrip, locateRide, fasterOption, bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures,
     bindPointLayers, bindMetroView, metroFitPadding, vehicleDetails, arrivalDetails, pointSourceData,
     addMapLayers, mapHits, updateMetroStationStyle, scheduleView, trainPositions, keepMissingTrains,
     prepareMetroTrainTracks, bindCrowdingEmbed, selectVehicleRoute, subscribeDashboard,

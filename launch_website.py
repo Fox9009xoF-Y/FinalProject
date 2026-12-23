@@ -31,16 +31,20 @@ def prepare_openfun_token(read_token=getpass):
 
 
 class WebsiteServer(uvicorn.Server):
-    def __init__(self, config, *, page="/"):
+    def __init__(self, config, *, page="/", tunnel=None):
         super().__init__(config)
         self.page = page
+        self.tunnel = tunnel
 
     async def startup(self, sockets=None):
         await super().startup(sockets=sockets)
         if not self.started:
             return
 
-        url = f"http://{self.config.host}:{self.config.port}{self.page}"
+        origin = f"http://{self.config.host}:{self.config.port}"
+        if self.tunnel:
+            self.tunnel.start(origin)
+        url = origin + self.page
         print(f"Dashboard: {url}  (Ctrl+C to stop)", flush=True)
         try:
             webbrowser.open(url)
@@ -55,6 +59,14 @@ if __name__ == "__main__":
         from backend.routing_startup import start_routing
         start_routing()
     config = uvicorn.Config("backend.main:app", host="127.0.0.1", port=8000, timeout_graceful_shutdown=5)
-    server = WebsiteServer(config, page="/?view=all")
-    server.run()
+    tunnel = None
+    if "--public" in sys.argv[1:]:
+        from public_tunnel import PublicTunnel
+        tunnel = PublicTunnel()
+    server = WebsiteServer(config, page="/?view=all", tunnel=tunnel)
+    try:
+        server.run()
+    finally:
+        if tunnel:
+            tunnel.close()
     sys.exit(0 if server.started else 1)

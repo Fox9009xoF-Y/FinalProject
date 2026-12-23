@@ -173,3 +173,37 @@ dd { margin: 0; }
   #trip-banner { flex-wrap: wrap; }
   #trip-next { flex: 1 1 8rem; }
 }
+
+.panel-toggle { display: none; }
+@media (max-width: 730px) and (orientation: portrait) {
+  #route-toggle, #trip-layers { display: none; }
+  .panel-toggle {
+    display: grid; place-items: center; width: 40px; height: 40px; padding: 0;
+    background: #172430; color: var(--accent); border-color: #526779;
+    font: 700 17px/1 monospace; z-index: 2; touch-action: manipulation;
+  }
+  #mobile-route-toggle { grid-area: 2 / 1; place-self: start; margin: 5px 0 0 7px; }
+  .dashboard:has(#route-panel[hidden]) { grid-template-rows: minmax(0, 1fr) 50px; }
+  .dashboard:has(#route-panel[hidden])::after {
+    content: "路線與轉乘資訊"; grid-area: 2 / 1; padding-left: 57px;
+    background: var(--panel); display: flex; align-items: center; font-size: .95rem;
+  }
+  .trip-map { grid-area: 1 / 1; }
+  .sidebar { grid-column: 1; padding-top: 0; scroll-padding-top: 50px; }
+  .sidebar section:first-child > h2 { padding-left: 40px; }
+  .sidebar section { scroll-margin-top: 50px; }
+  #mobile-layers-toggle { position: absolute; right: 8px; top: 8px; }
+  .map-panel .basemap-controls { top: 8px; left: 8px; max-width: calc(100% - 64px); }
+  .basemap-controls select { min-width: 0; flex: 1; }
+  .map-panel #map-legend.map-legend {
+    width: 102.5px; right: 8px; top: 54px; padding: 4px;
+    max-height: max(44px, calc(50% - 4.5rem)); overscroll-behavior: contain;
+    font-size: 11px; scrollbar-width: thin;
+  }
+  .point-layers { padding: 2px; gap: 1px; margin-bottom: 4px; }
+  .point-layers label { gap: 2px; min-height: 24px; }
+  .point-layers input { margin: 0; }
+  .map-legend button { padding: 4px 1px; font-size: 11px; min-height: 28px; }
+  .bike-legend { grid-template-columns: 1fr; }
+  #mrt-status { overflow-wrap: anywhere; }
+}

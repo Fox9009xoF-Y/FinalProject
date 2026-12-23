@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>雙北轉乘服務網站</title>
-  <link rel="stylesheet" href="./style.css?v=busDock1">
+  <link rel="stylesheet" href="./style.css?v=portrait1">
   <script id="basemap-style" type="application/json"><!--BASEMAP_STYLE--></script>
-  <script defer src="./app.js?v=cf2"></script>
+  <script defer src="./app.js?v=portrait1"></script>
 </head>
 <body>
   <header class="top">
@@ -17,6 +17,7 @@
     <p id="basemap-status" role="status"></p>
   </header>
   <main class="dashboard">
+    <button type="button" id="mobile-route-toggle" class="panel-toggle" aria-controls="route-panel" aria-label="收合側欄" aria-expanded="true">[-]</button>
     <aside id="route-panel" class="sidebar" aria-label="路線與轉乘資訊">
       <section aria-label="路線搜尋">
         <h2>最快路線</h2>
@@ -84,6 +85,7 @@
         </select>
         <button id="basemap-theme" type="button" hidden disabled>切換深色</button>
       </div>
+      <button type="button" id="mobile-layers-toggle" class="panel-toggle" aria-controls="map-legend" aria-label="收合圖層" aria-expanded="true">[-]</button>
       <button type="button" id="trip-layers" aria-controls="map-legend" aria-expanded="false" hidden>圖層</button>
       <div id="map-legend" class="map-legend">
         <fieldset class="point-layers">
