@@ -1,6 +1,7 @@
 """FastAPI 快取、轉乘輸出與離線回放。"""
 
 import asyncio
+import gzip
 import json
 import logging
 import math
@@ -11,8 +12,8 @@ from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -30,6 +31,7 @@ from .routing_engine import ARRIVAL_GPS_MAX_AGE, POLL_INTERVAL_SECONDS, TrafficH
 from import_mrt_timetable import station_sequences
 from .trip import choices, services
 from .trip_refresh import refresh, Uncertain
+from . import routing_startup
 from .trip_shapes import render_routes, road
 from .walking_matrix import WalkingMatrixNotReadyError, WalkingTimeMatrix
 from .trip_walking import WalkingSearch
@@ -39,7 +41,34 @@ DATA = Path(__file__).resolve().parent / "data"
 FRONTEND = ROOT / "frontend"
 FEEDS = ("buses", "etas", "taipei", "new_taipei", "bus_vehicles", "bus_stops")
 FRESHNESS = timedelta(seconds=POLL_INTERVAL_SECONDS * 3)
+METRO_STREAM_INTERVAL = 5
 LOGGER = logging.getLogger(__name__)
+
+
+class PublishedSnapshot:
+    """每輪更新只編碼一次，HTTP 和 SSE 共用相同內容。"""
+
+    def __init__(self, name, data):
+        self.body = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+        self.compressed = gzip.compress(self.body, compresslevel=1, mtime=0)
+        self.frame = b"event: " + name.encode() + b"\ndata: " + self.body + b"\n\n"
+
+    def response(self, request):
+        headers = {"Vary": "Accept-Encoding", "Cache-Control": "no-store"}
+        body = self.body
+        for entry in request.headers.get("accept-encoding", "").lower().split(","):
+            coding, _, params = entry.strip().partition(";")
+            if coding.strip() != "gzip":
+                continue
+            try:
+                quality = float(params.split("=", 1)[1]) if params else 1
+            except (ValueError, IndexError):
+                continue
+            if 0 < quality <= 1:
+                headers["Content-Encoding"] = "gzip"
+                body = self.compressed
+            break
+        return Response(body, media_type="application/json", headers=headers)
 
 
 class DashboardFiles(StaticFiles):
@@ -230,10 +259,43 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
         return bus_route_data
 
     def route_bike_on_local_roads(origin, destination):
+        if not routing_startup.available():
+            raise RuntimeError("本機路網尚未就緒")
         from build_spatial_matrix import Station, Valhalla
 
         router = Valhalla(os.environ.get("VALHALLA_URL", "http://127.0.0.1:8002"), 0.2, timeout=3)
         return router(Station("journey-origin", *origin), Station("journey-destination", *destination))
+
+    snapshots = {}
+    stream_changed = asyncio.Event()
+    metro_stream_at = None
+
+    def publish(name, snapshot):
+        nonlocal stream_changed
+        snapshots[name] = snapshot
+        stream_changed.set()
+        stream_changed = asyncio.Event()
+
+    def publish_metro(now):
+        nonlocal metro_stream_at
+        publish("metro", PublishedSnapshot("metro", metro_snapshot(now)))
+        metro_stream_at = now
+
+    def current_metro():
+        now = clock()
+        if metro_stream_at is None or abs((now - metro_stream_at).total_seconds()) >= METRO_STREAM_INTERVAL:
+            publish_metro(now)
+        return snapshots["metro"]
+
+    def current_live():
+        if "live" not in snapshots:
+            publish("live", PublishedSnapshot("live", cache.snapshot(clock())))
+        return snapshots["live"]
+
+    async def stream_metro_updates():
+        while True:
+            await asyncio.sleep(METRO_STREAM_INTERVAL)
+            publish_metro(clock())
 
     async def refresh_once():
         try:
@@ -241,7 +303,14 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
         except (OSError, RuntimeError, ValueError) as error:
             LOGGER.warning("交通來源更新失敗：%s", type(error).__name__)
             result = {name: FeedSample(error=type(error).__name__) for name in FEEDS}
-        cache.update(result, clock())
+        now = clock()
+        cache.update(result, now)
+        try:
+            snapshot = await asyncio.to_thread(PublishedSnapshot, "live", cache.snapshot(now))
+        except (TypeError, ValueError):
+            LOGGER.exception("交通快照編碼失敗，保留上一輪資料")
+            return
+        publish("live", snapshot)
 
     async def scheduler(next_poll):
         loop = asyncio.get_running_loop()
@@ -254,6 +323,7 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
             next_poll += POLL_INTERVAL_SECONDS
 
     async def refresh_arrivals_once():
+        nonlocal metro_stream_at
         if arrival_cache.collector is None:
             return False
         try:
@@ -269,6 +339,8 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
             arrival_cache.failure_reason = "response_format"
         else:
             return True
+        finally:
+            metro_stream_at = None
         LOGGER.warning("歐噴即時到站更新失敗（%s）", arrival_cache.failure_reason)
         return False
 
@@ -293,6 +365,7 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
                 started = asyncio.get_running_loop().time()
                 await refresh_once()
                 tasks.append(asyncio.create_task(scheduler(started + POLL_INTERVAL_SECONDS)))
+            tasks.append(asyncio.create_task(stream_metro_updates()))
             yield
         finally:
             for task in tasks:
@@ -317,8 +390,32 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
         return archive[stamp], stamp
 
     @app.get("/api/live")
-    async def live():
-        return cache.snapshot(clock())
+    async def live(request: Request = None):
+        if request is None:
+            return cache.snapshot(clock())
+        return current_live().response(request)
+
+    @app.get("/api/live-stream")
+    async def live_stream():
+        current_live()
+        current_metro()
+
+        async def events():
+            sent = {}
+            while True:
+                changed = stream_changed
+                for name in ("live", "metro"):
+                    frame = snapshots[name].frame
+                    if frame is not sent.get(name):
+                        sent[name] = frame
+                        yield frame
+                try:
+                    await asyncio.wait_for(changed.wait(), timeout=15)
+                except TimeoutError:
+                    yield b": keep-alive\n\n"
+
+        return StreamingResponse(events(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
 
     @app.post("/api/trip/recheck")
     async def recheck(request: RefreshRequest):
@@ -406,9 +503,7 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
             raise HTTPException(status_code=503, detail="捷運圖層暫時無法載入")
         return mrt_map
 
-    @app.get("/api/mrt-schedule")
-    async def metro_schedule():
-        now = clock()
+    def metro_snapshot(now):
         result = (mrt_schedule.snapshot(now, station_positions) if mrt_schedule is not None
                   else {"status": "unavailable", "trains": []})
         local = now.astimezone(TAIPEI)
@@ -426,6 +521,10 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
         result["arrivals"] = arrivals
         result["server_time"] = now.isoformat()
         return result
+
+    @app.get("/api/mrt-schedule")
+    async def metro_schedule(request: Request):
+        return current_metro().response(request)
 
     def metro_wait(line, station, terminal, platform, now):
         result = transfer_arrival(arrival_cache.records(now, line), platform, station, terminal, now)
@@ -522,6 +621,19 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
     @app.get("/bus_routes.geojson", include_in_schema=False)
     async def bus_routes():
         return FileResponse(ROOT / "bus_routes.geojson", media_type="application/geo+json")
+
+    page = (FRONTEND / "index.html").read_text(encoding="utf-8")
+    try:
+        style = json.dumps(local_json(ROOT / "basemap.style.json"), ensure_ascii=False)
+    except (OSError, ValueError):
+        LOGGER.warning("底圖設定暫時無法讀取，改由瀏覽器重試")
+        style = ""
+    page = page.replace("<!--BASEMAP_STYLE-->", style.replace("<", r"\u003c"))
+
+    @app.get("/", include_in_schema=False)
+    @app.get("/index.html", include_in_schema=False)
+    async def dashboard():
+        return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
 
     app.mount("/", DashboardFiles(directory=FRONTEND, html=True), name="dashboard")
     return app

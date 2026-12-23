@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import sqlite3
 
+from . import routing_startup
 from .trip import metres, walk, TRANSFER_RADIUS_M
 from .walking_matrix import Point, ValhallaPedestrianMatrix, WalkingMatrixNotReadyError, chunks
 
@@ -149,6 +150,8 @@ class WalkingSearch:
             batches.append((origin, True, {}, {None: [self.end]}, [destination]))
 
         def compute(task):
+            if isinstance(self.router, ValhallaPedestrianMatrix) and not routing_startup.available():
+                raise RuntimeError("本機路網尚未就緒")
             endpoint, outbound, _, _, group = task
             if outbound:
                 return self.router([endpoint], group)[0]

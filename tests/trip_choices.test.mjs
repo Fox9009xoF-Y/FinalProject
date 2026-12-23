@@ -21,7 +21,30 @@ test("抵達後原路線保留並重算剩餘秒數，去除相同推薦", () =>
 
 test("地圖及抵達按鈕", () => {
   const read = f => readFileSync(new URL("../frontend/"+f, import.meta.url),"utf8");
-  assert.match(read("index.html"), /id="trip-arrived"[^>]*>已抵達/);
+  assert.match(read("index.html"), /id="trip-arrived"[^>]*>我到了，下一步</);
   assert.match(read("app.js"), /trip-dim/);
   assert.match(read("app.js"), /#ff68bd/i);
+});
+
+import app from "../frontend/app.js";
+
+test("公車資訊使用地圖旁獨立欄，關閉後釋放空間",()=>{
+ const {busInfoPanel}=app;
+ const panel={hidden:true}, body={replaceChildren(...nodes){this.nodes=nodes}}, close={};
+ let resized=0;
+ const popup=busInfoPanel(panel,body,close,()=>resized++);
+ popup.setDOMContent("公車 18");
+ assert.equal(panel.hidden,false);
+ assert.equal(popup.isOpen(),true);
+ assert.deepEqual(body.nodes,["公車 18"]);
+ popup.setDOMContent("公車 18 更新");
+ assert.equal(resized,1);
+ close.onclick();
+ assert.equal(popup.isOpen(),false);
+ assert.equal(panel.hidden,true);
+ assert.equal(resized,2);
+ const read=f=>readFileSync(new URL("../frontend/"+f,import.meta.url),"utf8");
+ assert.match(read("index.html"),/id="bus-info"/);
+ assert.match(read("app.js"),/vehicle\s*\?\s*busInfoPanel/);
+ assert.match(read("style.css"),/\.map-workspace\s*\{[^}]*display:\s*flex/);
 });

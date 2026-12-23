@@ -151,6 +151,70 @@ class DashboardLogicTests(unittest.TestCase):
 
 
 class DashboardApiTests(unittest.IsolatedAsyncioTestCase):
+    async def test_stream_shares_updates_and_reconnects_with_latest_snapshots(self):
+        from contextlib import AsyncExitStack, asynccontextmanager
+        from backend.main import create_app
+
+        now = BASE
+        samples = 0
+
+        async def collector():
+            nonlocal samples
+            samples += 1
+            row = {**bus_row(now), "BusID": f"BUS-{samples}"}
+            return {"buses": FeedSample([row])}
+
+        app = create_app(collector=collector, clock=lambda: now, offline=True)
+
+        @asynccontextmanager
+        async def connect(headers=()):
+            messages = asyncio.Queue()
+            incoming = asyncio.Queue()
+            incoming.put_nowait({"type": "http.request"})
+            scope = {"type": "http", "http_version": "1.1", "asgi": {"spec_version": "2.3"},
+                     "method": "GET", "path": "/api/live-stream", "headers": list(headers),
+                     "query_string": b"", "scheme": "http", "server": ("local", 80)}
+            request = asyncio.create_task(app(scope, incoming.get, messages.put))
+            try:
+                start = await asyncio.wait_for(messages.get(), 2)
+                self.assertEqual(start["status"], 200)
+                self.assertIn(b"text/event-stream", dict(start["headers"])[b"content-type"])
+
+                async def event():
+                    message = await asyncio.wait_for(messages.get(), 2)
+                    self.assertTrue(message["more_body"])
+                    name, data = message["body"].decode().strip().split("\n")
+                    return name.removeprefix("event: "), json.loads(data.removeprefix("data: "))
+
+                yield event
+            finally:
+                incoming.put_nowait({"type": "http.disconnect"})
+                await asyncio.wait_for(request, 2)
+
+        await app.state.refresh_once()
+        async with AsyncExitStack() as clients:
+            first = await clients.enter_async_context(connect())
+            second = await clients.enter_async_context(connect())
+            for event in (first, second):
+                name, live = await event()
+                self.assertEqual((name, live["buses"][0]["BusID"]), ("live", "BUS-1"))
+                name, metro = await event()
+                self.assertEqual((name, metro["server_time"]), ("metro", BASE.isoformat()))
+            self.assertEqual(samples, 1)
+            now += timedelta(seconds=45)
+            await app.state.refresh_once()
+            update = await first()
+            self.assertEqual(update, await second())
+            self.assertEqual((update[0], update[1]["buses"][0]["BusID"]), ("live", "BUS-2"))
+        now += timedelta(seconds=45)
+        await app.state.refresh_once()
+        async with connect([(b"last-event-id", b"old-client")]) as reconnected:
+            name, live = await reconnected()
+            self.assertEqual((name, live["buses"][0]["BusID"]), ("live", "BUS-3"))
+            name, metro = await reconnected()
+            self.assertEqual((name, metro["server_time"]), ("metro", now.isoformat()))
+        self.assertEqual(samples, 3)
+
     async def test_live_stop_blends_official_eta_with_unique_approaching_bus(self):
         from backend.main import LiveCache
 

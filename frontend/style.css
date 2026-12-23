@@ -16,6 +16,8 @@ body { margin: 0; color: var(--ink); background: #121a1e; height: 100dvh;
   padding: 1.05rem 1.4rem; border-bottom: 1px solid var(--stroke); }
 .top h1 { font-size: clamp(1.15rem, 2.2vw, 1.5rem); margin: 0; font-weight: 700; }
 .top p, .muted { margin: .25rem 0 0; color: var(--muted); font-size: .86rem; }
+.top p:empty { display: none; }
+#update-errors, #basemap-status { color: #ffd169; }
 .dashboard { display: grid; grid-template-columns: minmax(265px, 330px) minmax(0, 1fr); min-height: 0; }
 .sidebar { padding: 0 1.15rem; background: var(--panel); border-right: 1px solid var(--stroke);
   min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
@@ -155,4 +157,53 @@ dd { margin: 0; }
 @media(max-width:730px) {
   #trip-offer:not([hidden]) { padding:.6rem; gap:.4rem; }
   #trip-offer .transfer-guide { font-size:.84rem; }
+}
+
+.map-workspace { display: flex; flex: 1; min-height: 0; min-width: 0; }
+#bus-info { width: 15rem; padding: .85rem; background: #172430; color: #eef5ff;
+  overflow-y: auto; overflow-wrap: anywhere; border-left: 1px solid #405465; font-size: .9rem; }
+.bus-heading { display: flex; justify-content: space-between; align-items: center;
+  margin-bottom: .75rem; color: var(--accent); }
+#bus-info .point-popup { max-height: none; overflow: visible; }
+@media (max-width: 1000px) {
+  .map-workspace { flex-direction: column; }
+  #bus-info { width: 100%; max-height: 38%; flex: none; padding: .55rem .8rem; }
+}
+@media (max-width: 500px) {
+  #trip-banner { flex-wrap: wrap; }
+  #trip-next { flex: 1 1 8rem; }
+}
+
+.panel-toggle { display: none; }
+@media (max-width: 730px) and (orientation: portrait) {
+  #route-toggle, #trip-layers { display: none; }
+  .panel-toggle {
+    display: grid; place-items: center; width: 40px; height: 40px; padding: 0;
+    background: #172430; color: var(--accent); border-color: #526779;
+    font: 700 17px/1 monospace; z-index: 2; touch-action: manipulation;
+  }
+  #mobile-route-toggle { grid-area: 2 / 1; place-self: start; margin: 5px 0 0 7px; }
+  .dashboard:has(#route-panel[hidden]) { grid-template-rows: minmax(0, 1fr) 50px; }
+  .dashboard:has(#route-panel[hidden])::after {
+    content: "路線與轉乘資訊"; grid-area: 2 / 1; padding-left: 57px;
+    background: var(--panel); display: flex; align-items: center; font-size: .95rem;
+  }
+  .trip-map { grid-area: 1 / 1; }
+  .sidebar { grid-column: 1; padding-top: 0; scroll-padding-top: 50px; }
+  .sidebar section:first-child > h2 { padding-left: 40px; }
+  .sidebar section { scroll-margin-top: 50px; }
+  #mobile-layers-toggle { position: absolute; right: 8px; top: 8px; }
+  .map-panel .basemap-controls { top: 8px; left: 8px; max-width: calc(100% - 64px); }
+  .basemap-controls select { min-width: 0; flex: 1; }
+  .map-panel #map-legend.map-legend {
+    width: 102.5px; right: 8px; top: 54px; padding: 4px;
+    max-height: max(44px, calc(50% - 4.5rem)); overscroll-behavior: contain;
+    font-size: 11px; scrollbar-width: thin;
+  }
+  .point-layers { padding: 2px; gap: 1px; margin-bottom: 4px; }
+  .point-layers label { gap: 2px; min-height: 24px; }
+  .point-layers input { margin: 0; }
+  .map-legend button { padding: 4px 1px; font-size: 11px; min-height: 28px; }
+  .bike-legend { grid-template-columns: 1fr; }
+  #mrt-status { overflow-wrap: anywhere; }
 }
