@@ -4,6 +4,14 @@ import {readFileSync} from "node:fs";
 import app from "../frontend/app.js";
 
 const button = () => ({setAttribute(k,v){this[k]=v}});
+test("手機下方欄位有三條路線才將選項和確認按鈕移到起終點之前", () => {
+  const css = readFileSync(new URL("../frontend/style.css",import.meta.url),"utf8");
+  const block = css.match(/@media\s*\(max-width:\s*730px\)\s*\{[^@]*?:has\(#trip-options > button:nth-child\(3\)\)[^@]*?\n\}/)?.[0];
+  assert.ok(block, "限用上下分欄的手機版及三個路線選項");
+  assert.match(block, /:has\(#trip-options > button:nth-child\(3\)\)\s*\{[^}]*display:\s*grid/);
+  assert.match(block, /#trip-options\s*\{[^}]*grid-row:\s*2/);
+  assert.match(block, /#trip-confirm\s*\{[^}]*grid-row:\s*3/);
+});
 test("直立收合仍保留下方操作列，不與可展開的地圖署名重疊", () => {
   const css = readFileSync(new URL("../frontend/style.css",import.meta.url),"utf8");
   assert.match(css, /orientation:\s*portrait[\s\S]*?\.dashboard:has\(#route-panel\[hidden\]\)\s*\{[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\) 50px/);
