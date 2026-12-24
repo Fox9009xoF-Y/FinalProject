@@ -40,6 +40,19 @@ async function setup(t,options=[walk,trip]) {
   return {button,click,paint,sources,requests,timers,
     async tick(s,feed){clock+=s*1000;vehicles=feed(clock);timers.get(1000)?.();await flush();}};
 }
+test("手機重新搜尋三條路線才將下方欄位捲回頂端",async t=>{
+  const {click}=await setup(t);
+  const panel=document.getElementById("route-panel");
+  for (const [mobile,options,expected] of [[false,[walk,trip,alternative],125],
+      [true,[walk,trip],125],[true,[walk,trip,alternative],0]]) {
+    window.matchMedia=query=>({matches:mobile && query==="(max-width: 730px)"});
+    globalThis.fetch=async()=>({ok:true,json:async()=>({options})});
+    panel.scrollTop=125;
+    click("search");
+    await flush();
+    assert.equal(panel.scrollTop,expected);
+  }
+});
 function checkOrigin(q) {
   assert.deepEqual(["lon","lat","to_lon","to_lat"].map(k=>Number(q.get(k))),[...b,...c]);
 }
