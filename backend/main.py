@@ -467,6 +467,7 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
                 with WalkingSearch(walking_matrix_path or sparse_path, start, end, inputs, snapshot) as walking:
                     routes = choices(start, end, *inputs, walking=walking)
                     stats = {"matrix": True, "rows": len(walking.rows), "live_pairs": walking.live_pairs,
+                             "finish_radius_m": walking.finish_radius_m,
                              "degraded": walking.degraded}
             except (OSError, sqlite3.Error, WalkingMatrixNotReadyError) as error:
                 LOGGER.warning("步行矩陣無法使用：%s", error)

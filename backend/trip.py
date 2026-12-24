@@ -1,5 +1,6 @@
 """以按下搜尋的時間為零點，對可搭乘的班次做最早抵達搜尋。"""
 from collections import defaultdict
+from datetime import timedelta
 from heapq import heappop, heappush
 from itertools import count
 from math import ceil, hypot
@@ -26,6 +27,17 @@ def nearest(points, start, limit):
         if len(selected) == limit:
             break
     return list(selected.items())
+
+
+def _service_days(schedule, now):
+    if not schedule:
+        return
+    date, elapsed, kind, holiday = schedule.service_time(now)
+    yield date, elapsed, kind, holiday
+    # 深夜可能趕不上某方向末班車，保留跨午夜班次並接上下一營運日。
+    if elapsed >= 22 * 3600:
+        tomorrow, _, kind, holiday = schedule.service_time(now + timedelta(days=1))
+        yield tomorrow, elapsed - (tomorrow - date).days * 86400, kind, holiday
 
 
 def services(snapshot, schedule, positions, now):
@@ -63,8 +75,7 @@ def services(snapshot, schedule, positions, now):
             bikes.append((props["name"], tuple(feature["geometry"]["coordinates"]),
                           props["available_rent"], props["available_return"]))
     metro = [(name, tuple(point)) for name, point in positions.items()]
-    if schedule:
-        date, elapsed, kind, holiday = schedule.service_time(now)
+    for date, elapsed, kind, holiday in _service_days(schedule, now):
         for line in schedule.lines:
             _, trips = schedule.service_table(date, kind, holiday, line)
             for _, terminal, windows in trips:
@@ -278,6 +289,128 @@ def choices(start, end, buses, metro, bikes, rides, *, walking=None):
     """先保留不限運具的最早抵達解，再搜尋不騎車、避開已選線路的替代解。"""
     inputs = (start, end, buses, metro, bikes, rides)
     prepared = prepare_boarding(rides, walking)
+    while True:
+        routes = _choices_at_radius(inputs, walking, prepared)
+        # 有步行接駁的站點也可能沒有可搭班次或可還車位。
+        if any(leg["mode"] != "步行" for route in routes for leg in route["legs"]):
+            break
+        if not walking or not walking.expand_finish():
+            break
+    if walking and metro and not walking.degraded:
+        return _metro_options(inputs, walking, routes)
+    return routes
+
+
+def _metro_options(inputs, walking, routes):
+    """同一班車的站序決定能否直達，長步行不寫入公車或租車的搜尋圖。"""
+    start, end, buses, metro, bikes, rides = inputs
+    counts = {"bus": len(buses), "metro": len(metro), "bike": sum(bool(b[2]) for b in bikes)}
+    patterns = defaultdict(list)
+    for _, mode, stops in rides:
+        if mode.startswith("捷運 "):
+            patterns[mode, tuple((s[0], s[1]) for s in stops)].append(stops)
+
+    def signature(route):
+        return tuple(route_family(l["mode"]) for l in route["legs"] if l["mode"] != "步行")
+
+    def ride(segment, ready):
+        key, i, j = segment
+        train = min((t for t in patterns[key] if t[i][2] >= ready),
+                    key=lambda t: t[j-1][3], default=None)
+        if train is None:
+            return None
+        via = [(train[k][0], train[k][1], train[k-1][3]) for k in range(i+1, j+1)]
+        return dict(mode=key[0], name=train[j][0], path=[s[1] for s in train[i:j+1]],
+                    end=via[-1][2], departure=train[i][2], via=via)
+
+    def enter(edge, name, at=0):
+        return dict(edge, mode="步行", name=name, end=at + edge["walk_seconds"] + 150)
+
+    def complete(legs, finish):
+        seconds = legs[-1]["end"] + finish["walk_seconds"]
+        return dict(legs=legs+[dict(finish, mode="步行", name="目的地", end=seconds)],
+                    seconds=seconds, counts=counts)
+
+    direct, outgoing, incoming = [], {}, {}
+    has_direct = any(len(sig) == 1 and sig[0].startswith("捷運 ") for sig in map(signature, routes))
+    for key in patterns:
+        _, stations = key
+        for i, (name, a) in enumerate(stations):
+            if not walking.metro_exits.get(a):
+                continue
+            access = walking.access(a)
+            for j in range(i+1, len(stations)):
+                b = stations[j][1]
+                if not walking.metro_exits.get(b):
+                    continue
+                segment = (key, i, j)
+                if not has_direct:
+                    direct.append((metres(start,a) + metres(b,end), segment))
+                if access and not walking.finish(b):
+                    first = enter(access, name)
+                    train = ride(segment, first["end"])
+                    if train and (b not in outgoing or train["end"] < outgoing[b][1]["end"]):
+                        outgoing[b] = first, train, {pt for _, pt in stations[i:]}
+                if walking.finish(b):
+                    incoming.setdefault(a, []).append(segment)
+
+    # 依接駁距離找首個可行站對，再比較同站對各班次。
+    extra = []
+    best_pair = None
+    for distance, segment in sorted(direct, key=lambda item: item[0]):
+        if best_pair is not None and distance > best_pair:
+            break
+        key, i, j = segment
+        name, a = key[1][i]
+        b = key[1][j][1]
+        access = walking.access(a) or walking.metro_walk(None, a)
+        if not access:
+            continue
+        first = enter(access, name)
+        train = ride(segment, first["end"])
+        if not train:
+            continue
+        finish = walking.finish(b) or walking.metro_walk(b, None)
+        if finish:
+            best_pair = distance
+            extra.append(complete([first, train], finish))
+    if extra:
+        extra = [min(extra, key=lambda r: r["seconds"])]
+
+    # 轉乘只連接捷運出口，首末段沿用正常接駁範圍。
+    pairs = sorted((metres(a,b),a,b) for a in outgoing for b in incoming
+                   if a != b and (metres(a,b) > TRANSFER_RADIUS_M or
+                                  any(p.id in walking.extra for p in walking.metro_exits[a]+walking.metro_exits[b])))
+    for _, a, b in pairs:
+        first, train, served = outgoing[a]
+        # 不在已經過目的站後換車折返，也不重走同一段。
+        visited = set(train["path"])
+        segments = [(key,i,j) for key,i,j in incoming[b]
+                    if key[0] != train["mode"] and key[1][j][1] not in served and
+                    all(pt not in visited for _, pt in key[1][i:j+1])]
+        if not segments:
+            continue
+        edge = walking.metro_walk(a,b)
+        if not edge:
+            continue
+        options = []
+        for segment in segments:
+            (_, stations), i, _ = segment
+            transfer = enter(edge, stations[i][0], train["end"])
+            second = ride(segment, transfer["end"])
+            if second:
+                options.append(complete([first, train, transfer, second], walking.finish(second["path"][-1])))
+        if options:
+            extra.append(min(options, key=lambda r: r["seconds"]))
+            break
+    unique = {}
+    for route in sorted(routes + extra, key=lambda r: r["seconds"]):
+        unique.setdefault(signature(route), route)
+    return list(unique.values())[:3]
+
+
+def _choices_at_radius(inputs, walking, prepared):
+    start, end, _, _, bikes, _ = inputs
     fastest = plan(*inputs, walking=walking, prepared=prepared)
     if not fastest:
         return []

@@ -12,6 +12,20 @@ const walk={seconds:300,legs:[{mode:"步行",name:"終點",end:300,path:[a,c],po
 const alternative={seconds:75,legs:[{...walk.legs[0],path:[b,c],end:75}]};
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 
+test("首班車倒數使用上車時間，發車後不再倒數同一列車的中途站",async t=>{
+  const train={...first,mode:"捷運 R 往象山",depart:12300,end:12480};
+  const route={seconds:12600,legs:[
+    {mode:"步行",name:"淡水",end:150,path:[a,a],point:a},
+    train,{...train,name:"丙",depart:12480,end:12600,point:c,path:[b,c]}]};
+  const s=await setup(t,[route]);
+  const banner=()=>s.button("next").textContent;
+  assert.match(banner(),/淡水.*表定 205 分 0 秒後發車/);
+  await s.tick(180,()=>[]);
+  assert.match(banner(),/表定 202 分 0 秒後發車/);
+  await s.tick(12120,()=>[]);
+  assert.doesNotMatch(banner(),/後發車/);
+});
+
 async function setup(t,options=[walk,trip]) {
   const nodes={},timers=new Map(),requests=[],paint={},sources={};
   const el=()=>({children:[],style:{setProperty(){}},setAttribute(k,v){this[k]=v;},

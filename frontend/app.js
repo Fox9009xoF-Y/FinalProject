@@ -1345,7 +1345,9 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
       (current.missing ? "有 " + current.missing + " 段缺少路網，僅標站點。" : "");
     element("banner").hidden = false;
     arrived.disabled = busy;
-    element("next").textContent = "下一站 → " + current.legs[0].name;
+    const nextStop = "下一站 → " + current.legs[0].name;
+    const boardings = current.legs.filter((leg, i, legs) =>
+      Number.isFinite(leg.depart) && (!i || !isViaStop(legs[i-1], leg)));
     function update() {
       if (!busy && current === routes[active]) {
         if (pendingOffer && expired()) { decide(0); return; }
@@ -1354,6 +1356,14 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
         if (reached >= 0) { arrive(reached); return; }
       }
       const nowMs = Date.now();
+      const elapsed = (nowMs - epoch) / 1000;
+      const boarding = boardings.find(leg => leg.depart > elapsed);
+      // 已過站的原路線以抵達時間重新估算，不能標為表定發車時間。
+      const waiting = !current.original && !current.refreshed && boarding?.mode.startsWith("捷運 ") &&
+        !currentRide(current, elapsed);
+      const label = waiting ? nextStop + " · " + boarding.mode + " 表定 " +
+        minutesAndSeconds(boarding.depart - elapsed) + "後發車" : nextStop;
+      if (element("next").textContent !== label) element("next").textContent = label;
       for (const stop of countdowns) {
         const remaining = Math.max(0, Math.ceil((stop.arrival - nowMs) / 1000));
         // 首次顯示實際秒數，之後只在跨過各站的五秒刻度時更新。

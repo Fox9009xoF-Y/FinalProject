@@ -3,6 +3,30 @@ from backend.trip import plan, nearest
 
 
 class TripTests(unittest.TestCase):
+    def test_overnight_next_service_countdown_and_last_train(self):
+        from datetime import date, datetime
+        from backend.mrt_schedule import MrtSchedule, Window, TAIPEI
+        from backend.trip import services, choices
+        from backend.trip_shapes import render_routes
+        a, b = (121.445,25.168), (121.538,24.958)
+        def table(seconds):
+            return date(2026,1,1), [(1,"乙",[Window(seconds,seconds+600,"甲","乙","R")])]
+        schedule = MrtSchedule({("R","weekday"):table(86400+900),
+                                ("R","saturday"):table(6*3600+300)}, ("R",))
+        snapshot = {"source_status":{"bus_stops":{"updated_at":None}},
+                    "bus_stops":{"features":[]}, "youbike":{"features":[]}}
+        def departures(day,hour,minute):
+            inputs = services(snapshot,schedule,{"甲":a,"乙":b},datetime(2026,12,day,hour,minute,tzinfo=TAIPEI))
+            routes = choices(a,b,*inputs)
+            render_routes(routes, {}, {}, lambda mode,x,y:[x,y])
+            return [l["depart"] for r in routes for l in r["legs"] if l["mode"].startswith("捷運")]
+        self.assertEqual(departures(19,0,5),[600])
+        self.assertEqual(departures(19,0,14),[351*60])
+        self.assertEqual(departures(19,2,35),[210*60])
+        self.assertEqual(departures(19,2,38),[207*60])
+        self.assertEqual(departures(19,5,35),[30*60])
+        self.assertEqual(departures(20,2,35),[])
+
     def test_limits(self):
         points = [(str(i // 2), (121 + i / 1000, 25)) for i in range(30)]
         self.assertEqual(len(nearest(points, (121, 25), 10)), 10)
