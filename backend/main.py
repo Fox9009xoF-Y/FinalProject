@@ -34,7 +34,7 @@ from .trip_refresh import refresh, Uncertain
 from . import routing_startup
 from .trip_shapes import render_routes, road
 from .walking_matrix import WalkingMatrixNotReadyError, WalkingTimeMatrix
-from .trip_walking import WalkingSearch
+from .trip_walking import WalkingSearch, preload_matrix
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(__file__).resolve().parent / "data"
@@ -360,6 +360,8 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
         tasks = []
         try:
             if not offline:
+                tasks.append(asyncio.create_task(asyncio.to_thread(
+                    preload_matrix, walking_matrix_path or sparse_path)))
                 if arrival_cache.collector is not None:
                     tasks.append(asyncio.create_task(metro_scheduler(refresh_arrivals_once, ARRIVAL_POLL_SECONDS)))
                 started = asyncio.get_running_loop().time()

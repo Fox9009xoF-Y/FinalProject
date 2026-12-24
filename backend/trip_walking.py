@@ -42,16 +42,43 @@ class RowCache:
         self.pairs = 0
         self.walks = OrderedDict()
         self.lock = Lock()
+        self.resident = None
+        self.load_lock = Lock()
+
+    def preload(self, db):
+        """先在私有字典建完，再一次發布。讀取中的行程仍可用原有 LRU。"""
+        with self.load_lock:
+            if self.resident is not None:
+                return True
+            if len(self.points) > 30000 or db.execute(
+                    "SELECT count(*) FROM walking_times").fetchone()[0] > 3000000:
+                return False
+            rows, durations = {}, {}
+            for ident in self.points:
+                row = {}
+                # 沿用逐列查詢的同一個 SQL，保留同時間候選的遍歷順序。
+                for dest, seconds in db.execute(ROW_SQL, (ident,)):
+                    point = self.points.get(dest)
+                    if len(durations) < 65536:
+                        seconds = durations.setdefault(seconds, seconds)
+                    row[point.id if point else dest] = seconds
+                rows[ident] = row
+            with self.lock:
+                self.resident = rows
+                self.rows.clear()
+                self.pairs = 0
+            return True
 
     def read(self, db, ident):
+        if self.resident is not None:
+            return self.resident.get(ident, {})
         with self.lock:
             if ident in self.rows:
                 self.rows.move_to_end(ident)
                 return self.rows[ident]
         # 共用站點目錄的字串，避免長程查詢在每一列重複保留相同站名。
         row = {}
-        for dest, seconds in db.execute(
-                "SELECT destination_id,duration_seconds FROM walking_times WHERE origin_id=?", (ident,)):
+        for dest, seconds in db.execute(ROW_SQL, (ident,)):
             point = self.points.get(dest)
             row[point.id if point else dest] = seconds
         with self.lock:
@@ -81,6 +108,28 @@ class RowCache:
         return values, len(sources) * len(targets)
 
 
+ROW_SQL = "SELECT destination_id,duration_seconds FROM walking_times WHERE origin_id=?"
+
+
+def matrix_version(path):
+    stat = path.stat()
+    return stat.st_ino, stat.st_mtime_ns, stat.st_size
+
+
+def preload_matrix(path):
+    """只預載靜態步行秒數。不保留即時資料、個人座標或搜尋結果。"""
+    try:
+        path = Path(path).resolve()
+        uri = path.as_uri() + "?mode=ro"
+        version = matrix_version(path)
+        cache = catalog(uri, version)[3]
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            db.execute("BEGIN")
+            return matrix_version(path) == version and cache.preload(db)
+    except (OSError, sqlite3.Error, WalkingMatrixNotReadyError, MemoryError, ValueError):
+        return False
+
+
 @lru_cache(maxsize=2)
 def catalog(uri, version):
     with closing(sqlite3.connect(uri, uri=True)) as db:
@@ -108,8 +157,7 @@ class WalkingSearch:
     def __init__(self, path, start, end, inputs, snapshot, *, router=None, onboard=False):
         path = Path(path).resolve()
         uri = path.as_uri() + "?mode=ro"
-        stat = path.stat()
-        self.points, index, exits, self.cache = catalog(uri, (stat.st_ino, stat.st_mtime_ns, stat.st_size))
+        self.points, index, exits, self.cache = catalog(uri, matrix_version(path))
         self.start, self.end = tuple(start), tuple(end)
         self.onboard = onboard
         self.ids = {}
