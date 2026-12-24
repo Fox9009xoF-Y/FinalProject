@@ -119,16 +119,24 @@ class WalkingSearch:
         self.live_pairs = 0
         self.router = router or ValhallaPedestrianMatrix(os.getenv("VALHALLA_URL", "http://127.0.0.1:8002"), timeout=8)
         buses, metro, bikes, rides = inputs
+        self.extra = {}
+        self.external_rows = defaultdict(dict)
+        limit = DESTINATION_RADII_M[-1] + TRANSFER_RADIUS_M
         for name, point in buses + [(b[0], b[1]) for b in bikes]:
             self.ids[point] = index.get(point, ())
         for field, kind in (("bus_stops", "bus"), ("youbike", "bike")):
             for f in snapshot.get(field, {}).get("features", []):
                 key = kind + ":" + str(f.get("id", ""))
                 point = tuple(f["geometry"]["coordinates"])
-                if point in self.ids and key in self.points:
+                if point not in self.ids:
+                    continue
+                if key in self.points:
+                    self.ids[point] = (key,)
+                elif (not self.ids[point] and f.get("id") is not None and
+                      min(metres(point,self.start), metres(point,self.end)) <= limit):
+                    self.extra[key] = Point(key, kind, str(f["id"]), *point)
                     self.ids[point] = (key,)
         # 另存捷運出口，不更動共用矩陣或推估站間轉乘。
-        self.extra = {}
         self.metro_exits = {}
         self.metro_walks = {}
         for name, point in metro:
@@ -150,6 +158,7 @@ class WalkingSearch:
             self.db.execute("PRAGMA query_only=ON")
             self.db.execute("PRAGMA mmap_size=268435456")
             self._endpoints()
+            self._external_connections()
         except Exception:
             self.db.close()
             raise
@@ -162,8 +171,47 @@ class WalkingSearch:
 
     def row(self, ident):
         if ident not in self.rows:
-            self.rows[ident] = self.cache.read(self.db, ident)
+            row = {} if ident in self.extra else self.cache.read(self.db, ident)
+            self.rows[ident] = row
         return self.rows[ident]
+
+    def _external_connections(self):
+        """只在首末段附近補齊缺少的捷運接駁，不建立全市兩兩配對。"""
+        stops = [p for p in self.extra.values() if p.kind in ("bus","bike")]
+        if self.degraded or not stops:
+            return
+        for station, exits in self.metro_exits.items():
+            for outbound, endpoint in ((True,self.start),(False,self.end)):
+                if outbound and self.onboard:
+                    continue
+                nearby = [p for p in exits if metres(endpoint,xy(p)) <= DESTINATION_RADII_M[-1]]
+                if not nearby:
+                    continue
+                candidates = [p for p in stops if any(metres(xy(p),xy(e)) <= TRANSFER_RADIUS_M for e in nearby)]
+                for group in chunks(candidates,20):
+                    for gates in chunks(nearby,20):
+                        sources, targets = (group,gates) if outbound else (gates,group)
+                        try:
+                            times = self._station_times(sources, targets)
+                        except RuntimeError:
+                            self.degraded = True
+                            return
+                        for src, costs in zip(sources,times):
+                            for dst, seconds in zip(targets,costs):
+                                if seconds is not None and metres(xy(src),xy(dst)) <= TRANSFER_RADIUS_M:
+                                    self.external_rows[src.id][dst.id] = seconds
+        for ident, edges in self.external_rows.items():
+            self.rows[ident] = self.row(ident) | edges
+        if self.external_rows:
+            self.links.clear()
+
+    def _station_times(self, sources, targets):
+        if isinstance(self.router, ValhallaPedestrianMatrix):
+            times, count = self.cache.station_times(self.router, sources, targets)
+        else:
+            times, count = self.router(sources, targets), len(sources)*len(targets)
+        self.live_pairs += count
+        return times
 
     def transfer(self, a, b):
         if (a, b) not in self.links:
@@ -173,7 +221,8 @@ class WalkingSearch:
                 for dst in self.ids.get(b, ()):
                     t = row.get(dst)
                     if t is not None and (best is None or t < best["walk_seconds"]):
-                        best = link(self.points[src], self.points[dst], t, "matrix")
+                        source = "valhalla" if dst in self.external_rows.get(src, ()) else "matrix"
+                        best = link(self.points[src], self.points[dst], t, source)
             self.links[a, b] = best
         return self.links[a, b]
 
@@ -181,13 +230,14 @@ class WalkingSearch:
         origin = Point(None, "origin", "", *self.start)
         destination = Point(None, "destination", "", *self.end)
         self.initial, self.final = {}, {}
-        self.finish_radius_m = TRANSFER_RADIUS_M
-        rings = {radius: defaultdict(list) for radius in DESTINATION_RADII_M[1:]}
-        self._finish_rings = iter(rings.items())
+        self.start_radius_m = self.finish_radius_m = TRANSFER_RADIUS_M
+        self._rings = {out: {r: defaultdict(list) for r in DESTINATION_RADII_M[1:]}
+                       for out in (True, False)}
         batches = []
         for endpoint, outbound, table in ((origin, True, self.initial), (destination, False, self.final)):
             if outbound and self.onboard:
                 continue
+            rings = self._rings[outbound]
             location = xy(endpoint)
             targets = defaultdict(list)
             known = any(i not in self.extra for i in self.ids.get(location, ()))
@@ -197,7 +247,7 @@ class WalkingSearch:
                     distance = metres(location, xy(p))
                     if distance <= TRANSFER_RADIUS_M + 1e-8:
                         targets[ident].append(key)
-                    elif not outbound and distance <= DESTINATION_RADII_M[-1] + 1e-8:
+                    elif distance <= DESTINATION_RADII_M[-1] + 1e-8:
                         for radius, ring in rings.items():
                             if distance <= radius + 1e-8:
                                 ring[ident].append(key)
@@ -211,25 +261,54 @@ class WalkingSearch:
             for group in chunks(live, 20):
                 batches.append((endpoint, outbound, table, targets, [self.points[i] for i in group]))
         self.direct = self.transfer(self.start, self.end)
-        if not self.onboard and not self.direct and not (self.ids.get(self.start) and self.ids.get(self.end)
+        if not self.onboard and not self.direct and not (all(any(i not in self.extra for i in self.ids.get(pt, ()))
+                                                            for pt in (self.start,self.end))
                                     and metres(self.start,self.end) <= TRANSFER_RADIUS_M):
             batches.append((origin, True, {}, {None: [self.end]}, [destination]))
         self._resolve(batches)
+        if not self.initial and not self.onboard:
+            self.expand_start()
         if not self.final:
             self.expand_finish()
+        # 公車或可借車輛的存在不代表已能進出捷運。另查缺少的捷運接駁，
+        # 交給同一份班表搜尋，以便在其他車站轉線。
+        for outbound, table in ((True, self.initial), (False, self.final)):
+            if (outbound and self.onboard) or not self.metro_exits:
+                continue
+            if not any(self.metro_exits.get(pt) for pt in table):
+                self._expand(outbound, metro_only=True)
+
+    def expand_start(self):
+        return not self.onboard and self._expand(True)
 
     def expand_finish(self):
-        """只查新增範圍的站點到終點，不把較長的步行加入站間矩陣。"""
-        destination = Point(None, "destination", "", *self.end)
-        for radius, targets in self._finish_rings:
-            self.finish_radius_m = radius
+        return self._expand(False)
+
+    def _expand(self, outbound, metro_only=False):
+        """逐圈查詢單向首末段，保留已算出的成本，不更動站間轉乘。"""
+        table = self.initial if outbound else self.final
+        endpoint = (Point(None, "origin", "", *self.start) if outbound else
+                    Point(None, "destination", "", *self.end))
+        rings = self._rings[outbound]
+        for radius in list(rings):
+            if metro_only:
+                ring = rings[radius]
+                targets = {i:ring.pop(i) for i in list(ring) if self.points[i].kind == "mrt"}
+                if not targets:
+                    continue
+            else:
+                targets = rings.pop(radius)
+            if outbound:
+                self.start_radius_m = max(radius, self.start_radius_m)
+            else:
+                self.finish_radius_m = max(radius, self.finish_radius_m)
             if not targets:
                 continue
-            before = len(self.final)
-            batches = [(destination, False, self.final, targets, [self.points[i] for i in group])
+            before = len(table)
+            batches = [(endpoint, outbound, table, targets, [self.points[i] for i in group])
                        for group in chunks(list(targets), 20)]
             self._resolve(batches)
-            if len(self.final) > before:
+            if len(table) > before:
                 return True
         return False
 
@@ -271,6 +350,8 @@ class WalkingSearch:
                 # 引擎離線時保留既有任意點估算，但絕不替代缺漏的站間成本。
                 for endpoint, outbound, table, targets, group in batches[completed:]:
                     for p in group:
+                        if p.id in self.extra:
+                            continue
                         a, b = (endpoint, p) if outbound else (p, endpoint)
                         edge = link(a, b, walk(xy(a), xy(b)), "estimate")
                         if p.id is None and not self.direct:
@@ -299,9 +380,8 @@ class WalkingSearch:
         try:
             for src in chunks(sources, 20):
                 for dst in chunks(targets, 20):
-                    if origin is not None and destination is not None and isinstance(self.router, ValhallaPedestrianMatrix):
-                        durations, calls = self.cache.station_times(self.router, src, dst)
-                        self.live_pairs += calls
+                    if origin is not None and destination is not None:
+                        durations = self._station_times(src, dst)
                     else:
                         durations = self.router(src, dst)
                         self.live_pairs += len(src) * len(dst)

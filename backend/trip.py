@@ -140,7 +140,7 @@ def prepare_boarding(rides, walking):
 
 
 def plan(start, end, buses, metro, bikes, rides, *, walking=None, prepared=None, excluded=frozenset(), require_ride=False,
-         onboard=(), bike_costs=None):
+         onboard=(), bike_costs=None, deadline=float("inf")):
     start, end = tuple(start), tuple(end)
     rentals = [] if "YouBike" in excluded else [(name, point) for name, point, rent, _ in bikes if rent]
     returns = [(name, point, ("off", "", point)) for name, point, _, slots in bikes if slots] if rentals else []
@@ -164,7 +164,7 @@ def plan(start, end, buses, metro, bikes, rides, *, walking=None, prepared=None,
     direct = walking.direct if walking else {"path": [start, end], "walk_seconds": walk(start, end)}
     if onboard:
         direct = None
-    best = float("inf") if require_ride or not direct else direct["walk_seconds"]
+    best = deadline if require_ride or not direct else min(deadline,direct["walk_seconds"])
     result = [dict(direct, mode="步行", name="目的地", end=best)] if direct else []
     queue, times, serial = [], {}, count()
 
@@ -174,7 +174,10 @@ def plan(start, end, buses, metro, bikes, rides, *, walking=None, prepared=None,
             heappush(queue, (at, next(serial), key, path))
 
     def approach(kind, name, point, here, at, path):
-        if at >= times.get((kind, name, point), best):
+        target = (kind, name, point)
+        entry = 150 if kind == "metro" else 0
+        latest = boarding[target][-1][0] if kind != "bike" else best - 75
+        if at + entry > latest or at + entry >= times.get(target, best):
             return
         if walking:
             edge = walking.transfer(here, point) if path else walking.access(point)
@@ -182,11 +185,8 @@ def plan(start, end, buses, metro, bikes, rides, *, walking=None, prepared=None,
                 return
         else:
             edge = {"path": [here, point], "walk_seconds": walk(here, point)}
-        arrival = at + edge["walk_seconds"]
-        if kind == "metro":
-            arrival += 150
-        target = (kind, name, point)
-        if arrival < best and arrival < times.get(target, best):
+        arrival = at + edge["walk_seconds"] + entry
+        if arrival <= latest and arrival < best and arrival < times.get(target, best):
             offer(target, arrival, path + [dict(edge, mode="步行", name=name, end=arrival)])
 
     # 同車的每個可下車站只需一次入列，乘車途中不能直接步行或租車。
@@ -299,13 +299,13 @@ def plan(start, end, buses, metro, bikes, rides, *, walking=None, prepared=None,
                             if len(stops[index]) > 6:
                                 ride["route_id"] = stops[index][6]
                         offer(("off", "", dest), arrival, path + [ride])
-    if best == float("inf"):
+    if best >= deadline:
         return None
     return {"seconds": best, "legs": result, "counts": {k: len(v) for k, v in candidates.items()}}
 
 
 def choices(start, end, buses, metro, bikes, rides, *, walking=None):
-    """先保留不限運具的最早抵達解，再搜尋不騎車、避開已選線路的替代解。"""
+    """從最早抵達解逐次排除已選線路，依全程抵達時間排序。"""
     inputs = (start, end, buses, metro, bikes, rides)
     prepared = prepare_boarding(rides, walking)
     while True:
@@ -313,7 +313,7 @@ def choices(start, end, buses, metro, bikes, rides, *, walking=None):
         # 有步行接駁的站點也可能沒有可搭班次或可還車位。
         if any(leg["mode"] != "步行" for route in routes for leg in route["legs"]):
             break
-        if not walking or not walking.expand_finish():
+        if not walking or not (walking.expand_finish() or walking.expand_start()):
             break
     if walking and metro and not walking.degraded:
         return _metro_options(inputs, walking, routes)
@@ -439,17 +439,20 @@ def _metro_options(inputs, walking, routes):
 
 
 def _choices_at_radius(inputs, walking, prepared):
-    start, end, _, _, bikes, _ = inputs
+    start, end = inputs[:2]
     fastest = plan(*inputs, walking=walking, prepared=prepared)
     if not fastest:
         return []
     def signature(route):
         return tuple(route_family(row["mode"]) for row in route["legs"] if row["mode"] != "步行")
 
-    results = {signature(fastest): fastest}
+    results = {}
+    direct = walking.direct if walking else {"walk_seconds": walk(start,end), "path": [start,end]}
     queue, serial, tried = [], count(), set()
     # 僅本輪半徑與快照有效。較寬鬆搜尋的最佳解若仍合法，縮小集合後仍為最佳。
     solved = [(frozenset(), signature(fastest), fastest)] if signature(fastest) else []
+    # 只有已完成且不同的方案可提供上界，候車、進站與末段步行都必須計入。
+    complete_times = {():direct["walk_seconds"]} if direct else {}
 
     def explore(excluded):
         if excluded in tried:
@@ -459,27 +462,30 @@ def _choices_at_radius(inputs, walking, prepared):
             if previous <= excluded and excluded.isdisjoint(modes):
                 break
         else:
-            route = plan(*inputs, walking=walking, prepared=prepared, excluded=excluded, require_ride=True)
+            limit = sorted(complete_times.values())[2] if len(complete_times) >= 3 else float("inf")
+            route = plan(*inputs, walking=walking, prepared=prepared, excluded=excluded,
+                         require_ride=True, deadline=limit)
             if route:
                 solved.append((excluded, signature(route), route))
         if route:
+            key = signature(route)
+            complete_times[key] = min(complete_times.get(key, float("inf")), route["seconds"])
             heappush(queue, (route["seconds"], next(serial), excluded, route))
 
     # 每次換掉其中一條線，再按實際抵達順序比較所有分支。
-    explore(frozenset({"YouBike"}))
+    # 不預先排除單車，否則即使「單車接捷運」較快也可能被三條公車擠掉。
+    explore(frozenset())
     while queue and len(results) < 3:
+        if len(results) == 2 and direct and queue[0][0] >= direct["walk_seconds"]:
+            break
         _, _, excluded, candidate = heappop(queue)
         key = signature(candidate)
         results.setdefault(key, candidate)
         if len(results) < 3:
             for mode in dict.fromkeys(key):
                 explore(excluded | {mode})
-    if len(results) < 3 and () not in results:
-        foot = plan(start, end, [], [], [], [], walking=walking)
-        if foot:
-            results[()] = dict(foot, counts=fastest["counts"])
-    if len(results) < 3 and bikes and not any("YouBike" in k for k in results):
-        rental = plan(start, end, [], [], bikes, [], walking=walking, require_ride=True)
-        if rental:
-            results[signature(rental)] = rental
-    return sorted(results.values(), key=lambda option: option["seconds"])
+    if direct:
+        duration = direct["walk_seconds"]
+        results[()] = dict(seconds=duration, counts=fastest["counts"],
+                           legs=[dict(direct, mode="步行", name="目的地", end=duration)])
+    return sorted(results.values(), key=lambda option: option["seconds"])[:3]
