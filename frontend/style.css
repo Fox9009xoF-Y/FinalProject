@@ -101,6 +101,12 @@ dd { margin: 0; }
 @media (max-width: 730px) {
   .top { padding: .6rem .85rem; gap: .2rem .65rem; align-items: center; }
   .top p { flex-basis: 100%; }
+  .sidebar section:has(#trip-options > button:nth-child(3)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sidebar section:has(#trip-options > button:nth-child(3)) #trip-options { grid-row: 2; }
+  .sidebar section:has(#trip-options > button:nth-child(3)) #trip-confirm { grid-row: 3; margin-bottom: .65rem; }
 }
 #trip-info { margin-top: .55rem; }
 #trip-steps { padding-left: 1.4rem; margin: .5rem 0 0; font-size: .86rem; }

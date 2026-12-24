@@ -1384,6 +1384,9 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
       routes = previous ? remainingOptions(previous, trip.options) : trip.options;
       if (previous && !routes[0]?.original) locks.clear();
       choose(0,true);
+      if (!previous && routes.length === 3 && window.matchMedia?.("(max-width: 730px)").matches) {
+        document.getElementById("route-panel").scrollTop = 0;
+      }
     } catch (error) {
       if (revision !== request) return;
       if (previous) choose(0,true);
