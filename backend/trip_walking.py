@@ -7,6 +7,7 @@ from functools import lru_cache
 import os
 from pathlib import Path
 import sqlite3
+import time
 
 from . import routing_startup
 from mrt_module import load_exits
@@ -35,8 +36,11 @@ def xy(p):
 
 class RowCache:
     """同版矩陣共用有限筆唯讀來源列，連線仍由各搜尋獨立持有。"""
-    def __init__(self):
+    def __init__(self, points=None):
         self.rows = OrderedDict()
+        self.points = points or {}
+        self.pairs = 0
+        self.walks = OrderedDict()
         self.lock = Lock()
 
     def read(self, db, ident):
@@ -44,13 +48,37 @@ class RowCache:
             if ident in self.rows:
                 self.rows.move_to_end(ident)
                 return self.rows[ident]
-        row = dict(db.execute(
-            "SELECT destination_id,duration_seconds FROM walking_times WHERE origin_id=?", (ident,)))
+        # 共用站點目錄的字串，避免長程查詢在每一列重複保留相同站名。
+        row = {}
+        for dest, seconds in db.execute(
+                "SELECT destination_id,duration_seconds FROM walking_times WHERE origin_id=?", (ident,)):
+            point = self.points.get(dest)
+            row[point.id if point else dest] = seconds
         with self.lock:
+            if ident in self.rows:
+                return self.rows[ident]
             self.rows[ident] = row
-            if len(self.rows) > 2048:
-                self.rows.popitem(last=False)
+            self.pairs += len(row)
+            while len(self.rows) > 8192 or self.pairs > 1600000:
+                self.pairs -= len(self.rows.popitem(last=False)[1])
         return row
+
+    def station_times(self, router, sources, targets):
+        key = router.url, tuple(sources), tuple(targets)
+        with self.lock:
+            cached = self.walks.get(key)
+            if cached and time.monotonic() < cached[0]:
+                self.walks.move_to_end(key)
+                return cached[1], 0
+        # 呼叫路網時不持鎖。只共用完整、成功的站間結果。
+        values = tuple(tuple(row) for row in router(sources, targets))
+        if all(t is not None for row in values for t in row):
+            with self.lock:
+                self.walks[key] = time.monotonic() + 600, values
+                self.walks.move_to_end(key)
+                if len(self.walks) > 1024:
+                    self.walks.popitem(last=False)
+        return values, len(sources) * len(targets)
 
 
 @lru_cache(maxsize=2)
@@ -68,7 +96,7 @@ def catalog(uri, version):
             by_xy[xy(p)].append(p.id)
             if p.kind == "mrt":
                 exits[p.source_id.rsplit(":", 1)[0]].append(p.id)
-    return points, by_xy, exits, RowCache()
+    return points, by_xy, exits, RowCache(points)
 
 
 def link(a, b, seconds, source):
@@ -271,8 +299,12 @@ class WalkingSearch:
         try:
             for src in chunks(sources, 20):
                 for dst in chunks(targets, 20):
-                    durations = self.router(src, dst)
-                    self.live_pairs += len(src) * len(dst)
+                    if origin is not None and destination is not None and isinstance(self.router, ValhallaPedestrianMatrix):
+                        durations, calls = self.cache.station_times(self.router, src, dst)
+                        self.live_pairs += calls
+                    else:
+                        durations = self.router(src, dst)
+                        self.live_pairs += len(src) * len(dst)
                     for a, row in zip(src, durations):
                         for b, seconds in zip(dst, row):
                             if seconds is not None and (best is None or seconds < best["walk_seconds"]):
