@@ -78,3 +78,12 @@ class SearchTolerance(unittest.TestCase):
         with TestClient(create_app(offline=True, places_path=path)) as client:
             res = client.get("/api/places/search", params=dict(q="台北車戰", lon=121.5, lat=25))
             self.assertEqual([r["source_id"] for r in res.json()["results"]], ["full", "near"])
+
+    def test_campus_alias(self):
+        path = self.path.with_name("campus.db")
+        write_db(path, [("landmark", suffix, "國立臺灣師範大學"+suffix, "", "", "臺北市", 121.5, 25)
+                        for suffix in ("和平校區", "公館校區", "林口校區", "設計學系")], {})
+        with TestClient(create_app(offline=True, places_path=path)) as client:
+            res = client.get("/api/places/search", params=dict(q="师大"))
+            self.assertEqual({r["source_id"] for r in res.json()["results"]},
+                             {"和平校區", "公館校區", "林口校區"})
