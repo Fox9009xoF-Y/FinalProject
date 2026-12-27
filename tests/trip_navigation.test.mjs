@@ -77,6 +77,87 @@ test("手機重新搜尋三條路線才將下方欄位捲回頂端",async t=>{
     assert.equal(panel.scrollTop,expected);
   }
 });
+test("第一條可先選，串流中斷改查原工作，較快結果只提示並畫在地圖",async t=>{
+  const s=await setup(t);
+  const calls=[];
+  let stream,finish;
+  window.EventSource=class {
+    constructor(url){this.url=url;stream=this}
+    close(){this.closed=true}
+  };
+  s.button("search").dataset={progress:"/api/trip"};
+  globalThis.fetch=async(url,opts={})=>{
+    calls.push([url,opts.method]);
+    return {ok:true,json:async()=>opts.method==="POST"?{id:"job1"}:
+      new Promise(resolve=>{finish=resolve})};
+  };
+  s.click("search");await flush();
+  assert.equal(stream.url,"/api/trip/jobs/job1/events");
+  stream.onmessage({data:JSON.stringify({version:1,options:[walk],done:false})});
+  assert.equal(s.button("confirm").disabled,false);
+  assert.match(s.button("options").children[0].children[0].textContent,/目前最快/);
+  assert.equal(s.sources.journey.filter(f=>f.geometry.type==="LineString").length,1);
+  s.click("confirm");
+  stream.onerror();await flush();
+  assert.ok(stream.closed);
+  assert.match(calls[1][0],/jobs\/job1\?after=1/);
+  finish({version:2,done:true,options:[trip,walk]});await flush();
+  assert.equal(s.button("options").children.length,2);
+  assert.equal(s.button("options").children[1]["aria-pressed"],"true");
+  assert.equal(s.sources.journey.filter(f=>f.geometry.type==="LineString").length,3);
+  assert.match(s.button("notice").textContent,/更短/);
+  assert.ok(s.button("offer").hidden);
+  assert.ok(s.timers.has(180000));
+  assert.equal(calls.filter(([,m])=>m==="POST").length,1);
+  s.button("options").children[0].onclick();
+  assert.equal(s.button("options").children[0]["aria-pressed"],"true");
+  s.click("clear");
+});
+
+test("Quick Tunnel 直接輪詢，重選起點取消工作並忽略延遲結果",async t=>{
+  const s=await setup(t);
+  window.location={hostname:"sample.trycloudflare.com"};
+  window.EventSource=class {constructor(){assert.fail("不應開啟 SSE")}};
+  s.button("search").dataset={progress:"/api/trip"};
+  const calls=[];
+  let finish;
+  globalThis.fetch=async(url,opts={})=>{
+    calls.push([url,opts.method]);
+    return {ok:true,json:async()=>opts.method==="POST"?{id:"job2"}:
+      new Promise(resolve=>{finish=resolve})};
+  };
+  s.click("search");await flush();
+  assert.match(calls[1][0],/jobs\/job2/);
+  s.click("start");await flush();
+  assert.ok(calls.some(([url,m])=>url.endsWith("/job2")&&m==="DELETE"));
+  finish({version:3,done:true,options:[trip]});await flush();
+  assert.equal(s.button("options").children.length,0);
+  assert.equal(s.sources.journey.filter(f=>f.geometry.type==="LineString").length,0);
+});
+
+test("更快提示沒有按鈕，保留原選路區的操作",()=>{
+  const page=readFileSync(new URL("../frontend/index.html",import.meta.url),"utf8");
+  assert.match(page,/data-progress="\/api\/trip"/);
+  assert.match(page,/id="trip-notice"[^>]*role="status"/);
+  assert.doesNotMatch(page.split('id="trip-offer"')[1].split('id="trip-options"')[0],/<button/);
+});
+
+test("搜尋編號尚未回來就清除，收到舊編號後仍要刪除舊工作",async t=>{
+  const s=await setup(t);
+  s.button("search").dataset={progress:"/api/trip"};
+  let reply;
+  const calls=[];
+  globalThis.fetch=async(url,opts={})=>{
+    calls.push([url,opts.method]);
+    return {ok:true,json:async()=>new Promise(resolve=>{reply=resolve})};
+  };
+  s.click("search");await flush();
+  s.click("clear");
+  reply({id:"late"});await flush();
+  assert.deepEqual(calls.slice(1),[["/api/trip/jobs/late","DELETE"]]);
+  assert.equal(s.button("options").children.length,0);
+});
+
 function checkOrigin(q) {
   assert.deepEqual(["lon","lat","to_lon","to_lat"].map(k=>Number(q.get(k))),[...b,...c]);
 }

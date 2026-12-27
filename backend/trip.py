@@ -116,6 +116,7 @@ class SearchWork:
     """單次快照共用資料。抵達時間、排除線路和路網修正由各分支自行保留。"""
     def __init__(self):
         self.station = None
+        self.cancelled = None
         self.inventory = None
         self.costs = {}
         self.connections = {}
@@ -306,6 +307,8 @@ def plan(start, end, buses, metro, bikes, rides, *, walking=None, prepared=None,
 
     bike_starts = []
     while queue:
+        if work.cancelled and work.cancelled():
+            raise InterruptedError
         at, _, key, path = heappop(queue)
         if at >= best:
             break
@@ -556,14 +559,37 @@ def origin_station(start, metro, exits):
     return min(candidates)[1] if candidates else None
 
 
-def choices(start, end, buses, metro, bikes, rides, *, walking=None, bike_router=None):
+def choices(start, end, buses, metro, bikes, rides, *, walking=None, bike_router=None,
+            progress=None, cancelled=None):
     """從最早抵達解逐次排除已選線路，依全程抵達時間排序。"""
     inputs = (start, end, buses, metro, bikes, rides)
     prepared = prepare_boarding(rides, walking)
     station = origin_station(start, metro, walking.metro_exits if walking else {})
     prepared[3].station = station
+    prepared[3].cancelled = cancelled
+    checked = {}
+
+    def verify(rows):
+        if not bike_router:
+            return rows
+        # 以物件識別同一搜尋的候選，保留原物件避免 id 被重用。
+        result = []
+        for row in rows:
+            if id(row) not in checked:
+                checked[id(row)] = row, check_bikes([row], prepared[0], bike_router)
+            result.extend(checked[id(row)][1])
+        return sorted(result, key=itemgetter("seconds"))
+
+    def preview(rows):
+        if cancelled and cancelled():
+            raise InterruptedError
+        ready = verify(rows)
+        if ready:
+            label_stations(ready, metro, prepared[0], station)
+            progress(station_rank(ready, station) if station is not None else ready)
+
     while True:
-        routes = _choices_at_radius(inputs, walking, prepared)
+        routes = _choices_at_radius(inputs, walking, prepared, preview if progress else None)
         # 有步行接駁的站點也可能沒有可搭班次或可還車位。
         if any(leg["mode"] != "步行" for route in routes for leg in route["legs"]):
             break
@@ -571,8 +597,7 @@ def choices(start, end, buses, metro, bikes, rides, *, walking=None, bike_router
             break
     if walking and metro and not walking.degraded:
         routes = _metro_options(inputs, walking, routes, station)
-    if bike_router:
-        routes = check_bikes(routes, prepared[0], bike_router)
+    routes = verify(routes)
     if station is not None:
         routes = station_options(inputs, walking, prepared, routes, station)
     label_stations(routes, metro, prepared[0], station)
@@ -699,11 +724,13 @@ def _metro_options(inputs, walking, routes, station=None):
     return list(unique.values())[:3]
 
 
-def _choices_at_radius(inputs, walking, prepared):
+def _choices_at_radius(inputs, walking, prepared, preview=None):
     start, end = inputs[:2]
     fastest = plan(*inputs, walking=walking, prepared=prepared)
     if not fastest:
         return []
+    if preview:
+        preview([fastest])
     def signature(route):
         return tuple(route_family(row["mode"]) for row in route["legs"] if row["mode"] != "步行")
 
@@ -716,6 +743,8 @@ def _choices_at_radius(inputs, walking, prepared):
     complete_times = {():direct["walk_seconds"]} if direct else {}
 
     def explore(excluded):
+        if prepared[3].cancelled and prepared[3].cancelled():
+            raise InterruptedError
         if excluded in tried:
             return
         tried.add(excluded)
@@ -741,7 +770,13 @@ def _choices_at_radius(inputs, walking, prepared):
             break
         _, _, excluded, candidate = heappop(queue)
         key = signature(candidate)
-        results.setdefault(key, candidate)
+        if key not in results:
+            results[key] = candidate
+            if preview and candidate is not fastest:
+                rows = list(results.values())
+                if not signature(fastest):
+                    rows.insert(0, fastest)
+                preview(rows[:3])
         if len(results) < 3:
             for mode in dict.fromkeys(key):
                 explore(excluded | {mode})

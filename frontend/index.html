@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>雙北轉乘服務網站</title>
-  <link rel="stylesheet" href="./style.css?v=portrait1">
+  <link rel="stylesheet" href="./style.css?v=progress1">
   <script id="basemap-style" type="application/json"><!--BASEMAP_STYLE--></script>
-  <script defer src="./app.js?v=portrait1"></script>
+  <script defer src="./app.js?v=progress1"></script>
 </head>
 <body>
   <header class="top">
@@ -26,18 +26,19 @@
           <button type="button" id="trip-start" disabled>在地圖選起點</button>
           <label>終點 <input id="trip-end-value" placeholder="請在地圖選擇位置" readonly></label>
           <button type="button" id="trip-end" disabled>在地圖選終點</button>
-          <button id="trip-search" class="primary" disabled>搜尋</button>
+          <button id="trip-search" data-progress="/api/trip" class="primary" disabled>搜尋</button>
           <button id="trip-clear" disabled>清除</button>
         </div>
         <p id="trip-info" class="muted" role="status">選擇起點或終點後，在地圖上點選位置。</p>
         <div id="trip-offer" hidden>
-          <strong role="status">偵測到更快路線，是否更換</strong>
+          <strong>轉乘時間比較</strong>
           <span id="trip-saving"></span>
           <div class="transfer-guide"><b>建議轉乘方式</b><div id="trip-directions"></div></div>
-          <button id="trip-switch" type="button">更換路線</button>
-          <button id="trip-skip" type="button">跳過</button>
         </div>
-        <div id="trip-options" aria-label="路線選擇"></div>
+        <div id="trip-options" aria-label="路線選擇">
+          <button id="trip-skip" type="button" hidden>續走原路線</button>
+          <button id="trip-switch" type="button" hidden aria-description="偵測到更快路線，是否更換可在此選擇">重新推薦</button>
+        </div>
         <button id="trip-confirm" type="button" hidden>選擇該路線</button>
         <ol id="trip-steps"></ol>
       </section>
@@ -70,6 +71,7 @@
       </section>
     </aside>
     <div class="trip-map">
+    <div id="trip-notice" role="status" hidden></div>
     <div id="trip-banner" hidden>
       <strong id="trip-time"></strong><span id="trip-next"></span><button type="button" id="trip-arrived">我到了，下一步</button>
     </div>

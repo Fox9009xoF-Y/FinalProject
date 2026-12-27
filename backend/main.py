@@ -30,6 +30,7 @@ from .journey import plan_journey
 from .routing_engine import ARRIVAL_GPS_MAX_AGE, POLL_INTERVAL_SECONDS, TrafficHistory, advise, collection
 from import_mrt_timetable import station_sequences
 from .trip import choices, services
+from .trip_jobs import TripJobs
 from .trip_refresh import refresh, Uncertain
 from . import routing_startup
 from .trip_shapes import render_routes, road, bike_seconds
@@ -370,6 +371,7 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
             tasks.append(asyncio.create_task(stream_metro_updates()))
             yield
         finally:
+            jobs.close()
             for task in tasks:
                 task.cancel()
             for task in tasks:
@@ -377,6 +379,7 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
                     await task
 
     app = FastAPI(title="雙北轉乘服務網站", lifespan=lifespan)
+    jobs = TripJobs(app)
     app.state.refresh_once = refresh_once
     app.state.interval_seconds = POLL_INTERVAL_SECONDS
     app.state.refresh_arrivals_once = refresh_arrivals_once
@@ -451,7 +454,8 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
         return await asyncio.to_thread(calculate)
 
     @app.get("/api/trip")
-    async def trip(lon: float = Query(ge=120, le=123), lat: float = Query(ge=24, le=26),
+    @app.post("/api/trip")
+    async def trip(request: Request, lon: float = Query(ge=120, le=123), lat: float = Query(ge=24, le=26),
                    to_lon: float = Query(ge=120, le=123), to_lat: float = Query(ge=24, le=26),
                    departure: datetime | None = None, ready_in: int = Query(0, ge=0, le=3600)):
         now = clock()
@@ -461,30 +465,54 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
         # 車上重算以可下車時刻查班表。即時資料仍以擷取當下判斷有效性。
         now += timedelta(seconds=ready_in)
 
-        def search():
+        def search(publish=None, cancelled=None):
             started = perf_counter()
+            rendered = {}
+
+            def draw(rows, degraded):
+                if cancelled and cancelled():
+                    raise InterruptedError
+                missing = [row for row in rows if id(row) not in rendered]
+                if missing:
+                    # render_routes 會展開途經站，不能覆寫仍在搜尋中的原始路段。
+                    copies = [dict(row) for row in missing]
+                    use_bus = any(leg["mode"].startswith("公車 ") for row in missing for leg in row["legs"])
+                    render_routes(copies, mrt_map, load_journey_bus_routes() if use_bus else {})
+                    for row, copy in zip(missing, copies):
+                        rendered[id(row)] = row, copy
+                return [dict(rendered[id(row)][1], degraded=degraded) for row in rows]
+
+            def calculate(walking):
+                def progress(rows):
+                    publish(draw(rows, walking is None or walking.degraded))
+                return choices(start, end, *inputs, walking=walking, bike_router=bike_seconds,
+                               progress=progress if publish else None, cancelled=cancelled)
+
             inputs = services(snapshot, mrt_schedule, station_positions, now)
             start, end = (lon, lat), (to_lon, to_lat)
             try:
                 with WalkingSearch(walking_matrix_path or sparse_path, start, end, inputs, snapshot) as walking:
-                    routes = choices(start, end, *inputs, walking=walking, bike_router=bike_seconds)
+                    routes = calculate(walking)
                     stats = {"matrix": True, "rows": len(walking.rows), "live_pairs": walking.live_pairs,
                              "start_radius_m": walking.start_radius_m, "finish_radius_m": walking.finish_radius_m,
                              "degraded": walking.degraded}
+            except InterruptedError:
+                raise
             except (OSError, sqlite3.Error, WalkingMatrixNotReadyError) as error:
                 LOGGER.warning("步行矩陣無法使用：%s", error)
-                routes = choices(start, end, *inputs, bike_router=bike_seconds)
+                routes = calculate(None)
                 stats = {"matrix": False, "degraded": True}
             if not routes:
                 raise HTTPException(status_code=404, detail="此起終點之間沒有可用的步行或轉乘路徑")
             stats["search_ms"] = round((perf_counter() - started) * 1000)
-            use_bus = any(leg["mode"].startswith("公車 ") for route in routes for leg in route["legs"])
-            render_routes(routes, mrt_map, load_journey_bus_routes() if use_bus else {})
+            routes = draw(routes, stats["degraded"])
             stats["total_ms"] = round((perf_counter() - started) * 1000)
             for route in routes:
                 route["degraded"] = stats["degraded"]
             return {"walking": stats, "departure": now.isoformat(), **routes[0], "options": routes}
 
+        if request.method == "POST":
+            return jobs.start(search)
         return await asyncio.to_thread(search)
 
     @app.get("/api/walking-time")
