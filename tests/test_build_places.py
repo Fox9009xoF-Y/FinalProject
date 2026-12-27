@@ -59,3 +59,11 @@ class Places(unittest.TestCase):
         with self.assertRaises(ValueError):
             restore(parts,dest)
         self.assertEqual(before,dest.read_bytes())
+
+    def test_postcode(self):
+        values = ["106031 臺北市大安區甲路1號","220新北市板橋區乙路2號","123巷3號"]
+        rows = [osm_row("n",i,{"addr:full":s},121.5,25,self.cities) for i,s in enumerate(values)]
+        write_db(self.db,rows,{})
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("select address,address_key from places order by id").fetchall(),
+                             list(zip(values,["台北市大安區甲路1號","新北市板橋區乙路2號","123巷3號"])))

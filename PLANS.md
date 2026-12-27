@@ -320,3 +320,4 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - 捷運採各站出口平均座標。公車與 YouBike 由 2026-12-24 16:12:50 +08:00 本機雙北交通快照的 bus_stops、youbike 擷取種類、原始 ID、名稱、經緯度。未含即時庫存與到站倒數。city 依行政界判定，界外交通站保留且 city 為 NULL。經緯度按 lon、lat 排列。
 - name_key、address_key、street_key 為 SQLite 虛擬欄位，將臺換成台、移除半形空白、英文字母轉小寫。可用等值或前綴範圍查詢，尚無模糊比對或排序 API。例 `SELECT name,city,lon,lat FROM places WHERE name_key='台北車站';`。metadata 記錄來源檔雜湊及快照時間。
 - OSM 資料 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，OSM 衍生資料依 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。交通站點沿用專案原始雙北交通及臺北捷運開放資料。還原與重建都不會啟動網站。
+  - [ ] 補充檢查：完整地址含郵遞區號時，原文保留、索引可從市名開頭。非郵遞區號的路名數字須保留。
