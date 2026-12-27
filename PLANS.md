@@ -351,3 +351,7 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - [x] 先以 node --test tests/metro_journey.test.mjs 驗證半徑 14、逐站名稱、原出口編號、站內換線與省略零距離步行。沒有路網線時不得自行跨區連線。
 - 前端以既有行程及捷運圖資繪製，保留搜尋及轉乘演算法。重跑 Node、Python、瀏覽器行程與 VERIFY.md。
 - [x] 行程地圖依同車續乘、上下車及出口 ID 繪點。以黃虛線標示站內示意連接，縮放結束重排站名。直接載入新版 app.js、style.css，無需重建資料庫。沿用 FastAPI 啟動流程，搜尋後切換、確認及清除路線。自動測試與實機限制詳見 TEST.md。
+
+### 6-1 搜尋容錯與模糊搜尋
+- [ ] 既有 SQLite 唯讀，沿用 GET /api/places/search。先測簡體、臺台、空白、雙向全半形、簡稱、捷運站、部分名稱、中文數字段與不完整門牌。驗證單字替換、增刪、相鄰對調，保留距離、上限、原始資料與精確優先，拒絕跨區、錯號碼與萬用字元擴張。
+- 先跑 python -B -m unittest discover -s tests -p "test_place_tolerance.py" -v，再跑完整 Python 與 Node、實庫及瀏覽器驗證。只做 6-1。
