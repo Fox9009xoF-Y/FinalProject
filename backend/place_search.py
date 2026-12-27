@@ -35,7 +35,26 @@ def tiers(db, key):
                     value, value+chr(0x10ffff), ADDRESS_WINDOW+1)
 
     yield "name_exact", [rows("name_key=?", key)]
-    yield "address_exact", [rows("address_key=?", key)]
+    # 有些匯入門牌在區名與道路間多了「西村里8鄰」。先用路名索引，
+    # 再核對行政區與完整門牌，避免把別區、其他路段的同號地址帶進來。
+    district = re.match(r"^((?:台北市|新北市)?[^區]{1,5}區)(.+)$", key)
+    area, tail = district.groups() if district else ("", key)
+    if not area and tail.startswith(("台北市","新北市")):
+        area, tail = tail[:3], tail[3:]
+    roads = [tail[:m.end()] for m in re.finditer("[路街段巷弄道]", tail)
+             if m.end() < len(tail)]
+    exact = [rows("address_key=?", key)]
+    unit_matches = []
+    if roads:
+        params = ",".join("?" for _ in roads)
+        where = f"street_key IN ({params}) AND instr(address_key,?)>0"
+        if area:
+            where += " AND instr(address_key,?)>0"
+        values = [*roads, tail] + ([area] if area else [])
+        if "號" in tail:
+            exact.append(rows(where+" AND substr(address_key,-length(?))=?", *values, tail, tail))
+        unit_matches.append(rows(where+" ORDER BY street_key,id LIMIT ?", *values, ADDRESS_WINDOW+1))
+    yield "address_exact", exact
     if key.endswith("站") and len(key)>1:
         yield "station", [rows("name_key=? AND kind='mrt'", key[:-1])]
     yield "name_prefix", [rows("name_key>? AND name_key<?", key, key+chr(0x10ffff))]
@@ -45,13 +64,7 @@ def tiers(db, key):
     parts = [prefix("address_key", key), prefix("street_key", key)]
     if not key.startswith(("台北市","新北市")):
         parts.extend(prefix("address_key", city+key) for city in ("台北市","新北市"))
-    # 路名後有門牌時，以路名索引縮小範圍再比對原有地址，避免掃描全部門牌。
-    roads = [key[:m.end()] for m in re.finditer("[路街段巷弄道]", key) if m.end()<len(key)]
-    if roads:
-        params = ",".join("?" for _ in roads)
-        parts.append(rows(f"street_key IN ({params}) AND instr(address_key,?)>0 "
-                          "ORDER BY street_key,id LIMIT ?", *roads, key, ADDRESS_WINDOW+1))
-    yield "address_partial", parts
+    yield "address_partial", parts + unit_matches
 
 
 def search(path, key, limit, lon, lat):

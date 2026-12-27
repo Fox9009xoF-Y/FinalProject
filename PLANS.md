@@ -323,6 +323,13 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
   - [x] 補充檢查：完整地址含郵遞區號時，原文保留、索引可從市名開頭。非郵遞區號的路名數字須保留。
   - address_key 另外略過台北市、新北市之前的數字與連字號。沿用首輪 PBF 實際擷取列，套用相同 write_db 重建並核對原始欄位。
 
-- [ ] 第三步。GET /api/places/search，使用既有 SQLite 唯讀查詢。先測完整名稱、完整地址、名稱前綴、名稱包含、局部地址、台臺和空白、客戶端參考位置距離、雙北優先、同名異站、排序穩定、上限、錯誤處理及無庫不影響網站。回歸後跑實庫 HTTP、索引與還原驗證。只修改後端，不改前端或封裝庫。
+- [x] 第三步。GET /api/places/search，使用既有 SQLite 唯讀查詢。先測完整名稱、完整地址、名稱前綴、名稱包含、局部地址、台臺和空白、客戶端參考位置距離、雙北優先、同名異站、排序穩定、上限、錯誤處理及無庫不影響網站。回歸後跑實庫 HTTP、索引與還原驗證。只修改後端，不改前端或封裝庫。
   - 在 create_app 註冊同步唯讀路由，放在靜態檔案之前。查詢依文字等級、可選直線距離、行政區、名稱長度與資料列 ID 排序。初版實庫測試發現部分門牌含里鄰。
-  - [ ] 補測省略里鄰的門牌、不可跨區或誤中相似路名、完整號碼優先於樓層，以及查詢候選上限。
+  - [x] 補測省略里鄰的門牌、不可跨區或誤中相似路名、完整號碼優先於樓層，以及查詢候選上限。
+
+### 第三步查詢方式
+
+- 沿用第二步資料庫。若缺少 data/places.sqlite3，先在根目錄執行 `python places_archive.py`。使用原有環境執行 `python launch_website.py`，可在 /docs 試用，或呼叫 `GET /api/places/search?q=星巴克&lon=121.517&lat=25.047&limit=8`。
+- q 為 1–100 字，拒絕全空白，limit 預設 8，可用 1–20。lon、lat 可同時省略。參數無效回 422，無資料回 200 及空 results，無法開庫回 503。唯讀連線在 FastAPI 同步路由執行，結束即關閉。
+- 排序依 name_exact、address_exact、station（捷運站名加站）、name_prefix、name_contains、address_partial。門牌以街路索引縮小範圍，核對指定的行政區與門牌，容許省略里鄰。每一等級內依參考點球面直線距離、雙北內優先、短顯示名稱與資料列序。沒有參考點時 distance_m 為 null。地址局部匹配每個索引範圍最多 512 筆，若截斷則 partial_window_limited 為 true，未保證廣域查詢涵蓋所有附近門牌。
+- results 的 id 由類別和原始 source_id 組合，保留同名不同站。kind、category 為分類代碼、中文標籤，name 無名稱時顯示地址，另回傳 city、address、lon、lat、distance_m 和 match。跨來源同一建物可有多筆。API 不加入前端或動態轉乘功能。
