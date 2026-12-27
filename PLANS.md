@@ -337,4 +337,5 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - [x] 第四步。將起終點改為可輸入的搜尋框，接 GET /api/places/search，保留地圖選點。先測中文組字、300 ms 防抖、參考座標、過期請求、鍵盤與點選、清除、舊座標失效、錯誤與查無結果，再驗證實庫與瀏覽器桌面和窄螢幕。沿用原路線按鍵與地圖，不修改後端。
   - 沿用第三步 FastAPI 與第二步資料庫，不需建置前端。若是乾淨下載，先執行 python places_archive.py，再以 python launch_website.py 啟動。輸入名稱或地址，等候 300 ms 後可點選候選，或按上下鍵及 Enter，Esc 收起。起點以地圖中心為距離參考，終點優先使用選定起點。選取後沿用既有地圖點圖層、搜尋與清除。編輯即取消該端座標與舊行程。Chrome 測出查無結果時提示消失會令選點按鈕移位，提示已改為固定在標題列，重驗一次點擊即可切回地圖。
 
-- [ ] 靜態步行矩陣擴充至 121.38,24.95,121.65,25.25。沿用原三份 CSV、既有本機 Valhalla、1200 公尺有向半徑。先測邊界、跨界雙向、保留既有 NULL 和秒數、缺少的舊配對、重跑零呼叫、失敗保護及輸入異動。只在副本插入缺漏，原檔備份與新檔比對後切換。打包可還原的完整矩陣至 1227_Location_Search。
+- [x] 靜態步行矩陣擴充至 121.38,24.95,121.65,25.25。沿用原三份 CSV、既有本機 Valhalla、1200 公尺有向半徑。先測邊界、跨界雙向、保留既有 NULL 和秒數、缺少的舊配對、重跑零呼叫、失敗保護及輸入異動。只在副本插入缺漏，原檔備份與新檔比對後切換。打包可還原的完整矩陣至 1227_Location_Search。
+  - 先以 python extend_walking_matrix.py --workers 4 複製原庫及補算，逐筆比對後備份並切換。沿用 places_archive.pack 將完整副本打包至 data/walking-archive，python extend_walking_matrix.py --restore 可從乾淨分支還原。舊矩陣仍可補查原界外捷運出口。重現見 ROUTING.md 第 5 節，驗證見 TEST.md。

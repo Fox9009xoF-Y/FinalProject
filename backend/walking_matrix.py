@@ -19,7 +19,8 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 
-BOUNDS = (121.40, 24.95, 121.65, 25.15)
+LEGACY_BOUNDS = (121.40, 24.95, 121.65, 25.15)
+BOUNDS = (121.38, 24.95, 121.65, 25.25)
 MAX_BATCH_SIZE = 20
 KINDS = ("bus", "bike", "mrt")
 

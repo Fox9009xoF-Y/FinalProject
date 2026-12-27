@@ -1685,3 +1685,16 @@ Python 3.12.10、NumPy 2.2.6、pyproj 3.7.2、Shapely 2.1.2。python -m unittest
 - R1 未重建 PBF。R2 未實測 Docker 路網坡度與禁行。R3 配對自動通過，未重產 CSV。R4 矩陣自動通過，未建兩輪。
 - T1 出口自動通過，未比對 Valhalla。T2 方向時間自動通過。T3 末班車門檻自動通過。T4 故障自動通過，未核對夜間替代。
 - W1 快取自動通過，未連外。W2 GPS 自動通過，未實地重播。W3 轉乘自動通過，未重放真實快照。W4 前端自動與上述搜尋操作通過，舊情境、回放、完整圖層按鈕未實機重驗。VERIFY.md 未修改。
+
+## 步行矩陣增量擴充
+
+- Python 3.12.10。test_extend_walking.py 先因缺 extend_walking_matrix 模組失敗，實作後 3/3。以原三份 CSV 作為唯一站點快照。SHA-256 依序為 bus-stations.csv 6459D96FB849F215AE0B01BC5E15816DBE2C6BCE4CE793BC6D0375E9A35A4DEF、matrix-bike.csv F5D00B622919C3F79E1E065C59F490F4F736D95CAA7FAD1FECE714ECD79BD85E、mrt_exits.csv B9E60EBAE66E698375D7CAA6D47C5B6A6220A17FC6E86A4C3E3B667C7C3ED47E。
+- 既有 taipei-valhalla 3.9.3，tileset_last_modified 1797666543，Docker image ID sha256:d438516425e785442562852d2f38d048478b6895bb15850491b81332f85bc4be，taipei-bbox.osm.pbf SHA-256 DC5BA55564F8588C35ACFE7CC03F885F32EDBC558C5AECE7F6A4C34CE91A1CDD。未變更容器、圖資、裁切或高程。四工作執行緒，每批 1 對最多 20，pedestrian / foot，8174 批完成。
+- 舊庫 SHA-256 35107ccc440cc20fd5022074bc6e2b4a31133356c4f8c9949f4108a48e27ec68，原檔備份 data/walking_times_1200m.before-1227.sqlite3。新庫 266174464 bytes，SHA-256 9c9d12d976641d418ca8a310fcc5c566fbe5a61341329efe093c5f87b32c11b3。原 12741 點與 2350429 筆步行資料分表 SELECT * EXCEPT 差集皆為零。每個來源逐一核對 1200 公尺目的地集合及批次，無缺漏、多餘或 NULL，integrity_check ok，foreign_key_check 無錯。重新跑完整增量副本，missing 0、requests 0。分卷透過 --restore 另存、雜湊一致。
+- 起訖點 14575 個，公車 9374→11044，單車 2982→3141，捷運出口 385→390（淡水 1–3、紅樹林 1–2）。2493293 筆有向配對含自身，新增 142864（新到新 132730、新到舊 5067、舊到新 5067）。範圍依 W/S/E/N 121.38,24.95,121.65,25.25。
+- FastAPI TestClient 查 /api/walking-time 四次均 200。淡水 1 號出口到 bus:new_taipei:3842 為 106 秒，反向 94 秒。紅樹林 1 號出口到 bus:taipei:14653 為 140 秒，反向 165 秒。WalkingSearch 禁止補查測兩案例皆 walk_source=matrix，live_pairs=0。
+- python -B -m unittest discover -s tests -p "test_*.py" 181/181，沿用前述 PYTHONPATH。Node 24.24.0 node --test tests/*.test.mjs 100/100。先前地點搜尋、建庫、輸入框自動測試通過，本輪未重建地點庫或重驗實體手機。
+- M1 底圖自動通過，未攔查圖磚。M2 未實測切圖。M3 未實測縮放拖曳。
+- R1 核對本機 PBF 雜湊與容器，未重建。R2 已實測步行矩陣，未重驗自行車禁行坡度。R3 配對自動通過及本輪步行集合核對，未重產自行車配對。R4 增量重跑無缺項，未重建兩輪自行車 JSON。
+- T1 出口自動通過及兩站實庫查表，未實地比對出口。T2 方向時間自動通過。T3 末班門檻自動通過。T4 故障自動通過，未核對夜間替代。
+- W1 快取自動通過，未核對線上資料。W2 GPS 自動通過，未實路重播。W3 轉乘自動通過，未隨車驗證。W4 前端自動通過，未實機操作按鈕與舊情境回放。未修改 VERIFY.md。
