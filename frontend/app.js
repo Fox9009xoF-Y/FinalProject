@@ -1342,6 +1342,7 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
     info.textContent = (routes.length === 1 && current.confirmed ? "已選擇此路線，導航中。" : routes[0].original && routes.length > 1 ? "可續走原路線，或切換至重新推薦的路線。" :
       "可選 " + routes.length + " 條路線，時間為估算。") +
       (current.degraded ? "步行資料不完整，部分時間依距離估算。" : "") +
+      (current.bike_estimated ? "自行車路網暫時無法核對，騎乘時間為估算。" : "") +
       (current.missing ? "有 " + current.missing + " 段缺少路網，僅標站點。" : "");
     element("banner").hidden = false;
     arrived.disabled = busy;
@@ -1361,7 +1362,13 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
       // 已過站的原路線以抵達時間重新估算，不能標為表定發車時間。
       const waiting = !current.original && !current.refreshed && boarding?.mode.startsWith("捷運 ") &&
         !currentRide(current, elapsed);
-      const label = waiting ? nextStop + " · " + boarding.mode + " 表定 " +
+      const firstRide = waiting && boarding === boardings[0];
+      const board = firstRide && current.station_board;
+      const nextDeparture = board && board.departures.find(t => t > elapsed);
+      const stationText = Number.isFinite(nextDeparture) ? " · " + board.name +
+        " 下一班表定 " + minutesAndSeconds(nextDeparture - elapsed) + "後發車" : "";
+      const planned = firstRide && current.boarding_station ? "行程從" + current.boarding_station + "搭 " : "";
+      const label = waiting ? nextStop + stationText + " · " + planned + boarding.mode + " 表定 " +
         minutesAndSeconds(boarding.depart - elapsed) + "後發車" : nextStop;
       if (element("next").textContent !== label) element("next").textContent = label;
       for (const stop of countdowns) {

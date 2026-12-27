@@ -4,7 +4,7 @@ from collections import defaultdict
 from datetime import timedelta
 from heapq import heappop, heappush
 from itertools import count
-from math import ceil, hypot
+from math import ceil, hypot, isfinite
 from operator import itemgetter
 
 from .fetcher import parse_timestamp
@@ -115,6 +115,7 @@ def route_family(mode):
 class SearchWork:
     """單次快照共用資料。抵達時間、排除線路和路網修正由各分支自行保留。"""
     def __init__(self):
+        self.station = None
         self.inventory = None
         self.costs = {}
         self.connections = {}
@@ -234,7 +235,7 @@ def _ride_details(segment):
 
 
 def plan(start, end, buses, metro, bikes, rides, *, walking=None, prepared=None, excluded=frozenset(), require_ride=False,
-         onboard=(), bike_costs=None, deadline=float("inf")):
+         onboard=(), bike_costs=None, deadline=float("inf"), first_line=None):
     start, end = tuple(start), tuple(end)
     corrected = bike_costs or {}
     revised_sources = {src for src, _ in corrected}
@@ -263,11 +264,14 @@ def plan(start, end, buses, metro, bikes, rides, *, walking=None, prepared=None,
 
     def approach(target, here, at, path):
         kind, name, point = nodes[target]
-        entry = 150 if kind == "metro" else 0
+        inside = not path and kind == "metro" and point == work.station
+        entry = (60 if inside else 150) if kind == "metro" else 0
         latest = boarding[nodes[target]][-1][0] if kind != "bike" else best - 75
         if at + entry > latest or at + entry >= times[target]:
             return
-        if walking:
+        if inside:
+            edge = {"path": [here, point], "walk_seconds": 0}
+        elif walking:
             edge = walking.transfer(here, point) if path else walking.access(point)
             if not edge:
                 return
@@ -281,7 +285,15 @@ def plan(start, end, buses, metro, bikes, rides, *, walking=None, prepared=None,
     if onboard:
         for index, step in enumerate(onboard):
             offer(off_ids[tuple(step["point"])], step["end"], list(onboard[:index+1]))
+    elif first_line:
+        for key in boarding:
+            if key[0] == "metro" and key[2] == work.station:
+                approach(ids[key], start, 0, [])
     elif walking:
+        if work.station is not None:
+            for key in boarding:
+                if key[0] == "metro" and key[2] == work.station:
+                    approach(ids[key], start, 0, [])
         for pt in walking.initial:
             for ident in walking.ids.get(pt, ()):
                 for node in destinations.get(ident, ()):
@@ -289,7 +301,7 @@ def plan(start, end, buses, metro, bikes, rides, *, walking=None, prepared=None,
     else:
         for key in boarding:
             approach(ids[key], start, 0, [])
-    for name, point in (() if onboard else rentals):
+    for name, point in (() if onboard or first_line else rentals):
         approach(ids["bike", name, point], start, 0, [])
 
     bike_starts = []
@@ -359,11 +371,15 @@ def plan(start, end, buses, metro, bikes, rides, *, walking=None, prepared=None,
                     offer(off, arrival, path + [leg("YouBike", target, [point, dest], arrival)])
         else:
             options = boarding[nodes[key]]
-            first = first_departure(options, at) if kind == "metro" else 0
+            # 縮短進站時仍須在發車前抵達月台，保留末班車的安全邊界。
+            inside = len(path) == 1 and point == work.station and at == 60
+            first = first_departure(options, at + int(inside)) if kind == "metro" else 0
             for pos in range(first, len(options)):
                 departure, mode, index, stops = options[pos]
                 if departure >= best:
                     break
+                if first_line and len(path) == 1 and route_family(mode) != first_line:
+                    continue
                 # 延誤中的同車下游倒數不是另一班可以超車的班次。
                 if (onboard and len(path)>=2 and isinstance(path[-2], dict) and path[-2].get("aboard") and
                         mode==path[-2]["mode"] and point==tuple(path[-2]["point"]) and
@@ -393,10 +409,159 @@ def plan(start, end, buses, metro, bikes, rides, *, walking=None, prepared=None,
             "counts": {k: len(v) for k, v in candidates.items()}}
 
 
-def choices(start, end, buses, metro, bikes, rides, *, walking=None):
+def check_bikes(routes, boarding, router):
+    """只核對入選路段。騎程改變後沿原站序重找可搭班次。"""
+    costs = {}
+    checked = []
+    for route in routes:
+        legs = []
+        at = previous = 0
+        changed = estimated = False
+        for step in route["legs"]:
+            mode = step["mode"]
+            updated = step
+            if mode == "YouBike":
+                pair = tuple(map(tuple, step["path"]))
+                if pair not in costs:
+                    try:
+                        value = router(*pair)
+                        costs[pair] = ceil(value) if value and isfinite(value) and value > 0 else None
+                    except (OSError, ValueError, TypeError, KeyError, IndexError, RuntimeError):
+                        costs[pair] = None
+                cost = costs[pair]
+                estimated |= cost is None
+                duration = 75 + cost if cost is not None else step["end"] - previous
+                updated = dict(step, end=at + duration)
+                changed = True
+            elif changed and mode == "步行":
+                updated = dict(step, end=at + step["end"] - previous)
+            elif changed:
+                kind = "metro" if mode.startswith("捷運 ") else "bus"
+                path = step["path"]
+                origin = legs[-1]["name"]
+                options = boarding.get((kind, origin, path[0]), ())
+                if not options:
+                    options = (row for (k, _, p), group in boarding.items()
+                               if k == kind and p == path[0] for row in group)
+                best = None
+                for dep, line, i, stops in options:
+                    if dep < at or line != mode or i + len(path) > len(stops):
+                        continue
+                    if kind == "bus" and len(stops[i]) >= 7 and tuple(stops[i][4:7]) != tuple(
+                            step.get(k) for k in ("city", "direction", "route_id")):
+                        continue
+                    if any(stops[i+j][1] != p for j, p in enumerate(path)):
+                        continue
+                    candidate = _ride_details((kind, mode, dep, stops, i, i+len(path)-1))
+                    if not best or candidate["end"] < best["end"]:
+                        best = candidate
+                if best is None:
+                    break
+                updated = best
+            legs.append(updated)
+            previous, at = step["end"], updated["end"]
+        else:
+            result = dict(route, legs=legs, seconds=at) if changed else route
+            if estimated:
+                result["bike_estimated"] = True
+            checked.append(result)
+    return sorted(checked, key=itemgetter("seconds"))
+
+
+def rail_start(route, station):
+    """回傳首段捷運的線別及是否騎車到別站上車。"""
+    bike = False
+    for leg in route["legs"]:
+        mode = leg["mode"]
+        if mode == "步行":
+            continue
+        if mode == "YouBike":
+            bike = True
+            continue
+        if mode.startswith("捷運 ") and (leg["path"][0] != station) == bike:
+            return route_family(mode), bike
+        break
+    return None, False
+
+
+def station_rank(routes, station):
+    direct = {}
+    for route in routes:
+        line, bike = rail_start(route, station)
+        if line and not bike:
+            direct[line] = min(direct.get(line, float("inf")), route["seconds"])
+
+    def priority(route):
+        line, bike = rail_start(route, station)
+        seconds = route["seconds"]
+        if bike and line in direct and (route.get("bike_estimated") or seconds + 300 > direct[line]):
+            return max(seconds, direct[line]), 1
+        return seconds, 0
+    return sorted(routes, key=priority)
+
+
+def station_options(inputs, walking, prepared, routes, station):
+    prepared[3].station = station
+    candidates = list(routes)
+    starts = {rail_start(r, station) for r in routes}
+    for line, bike in sorted(starts, key=lambda row: row[0] or ""):
+        if not bike or (line, False) in starts:
+            continue
+        if not any(key[0] == "metro" and key[2] == station and
+                   any(route_family(row[1]) == line for row in group)
+                   for key, group in prepared[0].items()):
+            continue
+        direct = plan(*inputs, walking=walking, prepared=prepared, first_line=line,
+                      excluded={"YouBike"}, require_ride=True)
+        if direct:
+            candidates.append(direct)
+    return station_rank(candidates, station)[:3]
+
+
+def label_stations(routes, metro, boarding, station):
+    names = {point: name for name, point in metro}
+    for route in routes:
+        first = next((l for l in route["legs"] if "departure" in l), None)
+        if not first or not first["mode"].startswith("捷運 "):
+            continue
+        point = first["path"][0]
+        if point in names:
+            route["boarding_station"] = names[point]
+        if station is None:
+            continue
+        # 只列本站同方向且可抵達行程下車站的表定發車，不把反向列車算進來。
+        options = boarding.get(("metro", names[station], station), ())
+        departures = []
+        for dep, mode, i, stops in options:
+            if dep <= 0 or route_family(mode) != route_family(first["mode"]):
+                continue
+            if any(s[1] == first["path"][-1] for s in stops[i+1:]):
+                departures.append(dep)
+                if len(departures) == 12:
+                    break
+        if departures:
+            route["station_board"] = dict(name=names[station], departures=departures)
+
+
+def origin_station(start, metro, exits):
+    candidates = []
+    for _, point in metro:
+        distance = metres(start, point)
+        if distance <= 30:
+            candidates.append((distance, point))
+        for gate in exits.get(point, ()):
+            distance = metres(start, (gate.lon, gate.lat))
+            if distance <= 10:
+                candidates.append((distance, point))
+    return min(candidates)[1] if candidates else None
+
+
+def choices(start, end, buses, metro, bikes, rides, *, walking=None, bike_router=None):
     """從最早抵達解逐次排除已選線路，依全程抵達時間排序。"""
     inputs = (start, end, buses, metro, bikes, rides)
     prepared = prepare_boarding(rides, walking)
+    station = origin_station(start, metro, walking.metro_exits if walking else {})
+    prepared[3].station = station
     while True:
         routes = _choices_at_radius(inputs, walking, prepared)
         # 有步行接駁的站點也可能沒有可搭班次或可還車位。
@@ -405,11 +570,16 @@ def choices(start, end, buses, metro, bikes, rides, *, walking=None):
         if not walking or not (walking.expand_finish() or walking.expand_start()):
             break
     if walking and metro and not walking.degraded:
-        return _metro_options(inputs, walking, routes)
+        routes = _metro_options(inputs, walking, routes, station)
+    if bike_router:
+        routes = check_bikes(routes, prepared[0], bike_router)
+    if station is not None:
+        routes = station_options(inputs, walking, prepared, routes, station)
+    label_stations(routes, metro, prepared[0], station)
     return routes
 
 
-def _metro_options(inputs, walking, routes):
+def _metro_options(inputs, walking, routes, station=None):
     """同一班車的站序決定能否直達，長步行不寫入公車或租車的搜尋圖。"""
     start, end, buses, metro, bikes, rides = inputs
 
@@ -424,14 +594,14 @@ def _metro_options(inputs, walking, routes):
     counts = {"bus": len(buses), "metro": len(metro), "bike": sum(bool(b[2]) for b in bikes)}
     patterns = defaultdict(list)
     for _, mode, stops in rides:
-        if mode.startswith("捷運 ") and stops[0][3] < cutoff and stops[-2][2] >= 150:
+        if mode.startswith("捷運 ") and stops[0][3] < cutoff and stops[-2][2] >= (60 if station else 150):
             patterns[mode, tuple((s[0], s[1]) for s in stops)].append(stops)
     if not patterns:
         return routes
 
     def ride(segment, ready):
         key, i, j = segment
-        train = min((t for t in patterns[key] if t[i][2] >= ready and t[j-1][3] < cutoff),
+        train = min((t for t in patterns[key] if t[i][2] >= max(61, ready) and t[j-1][3] < cutoff),
                     key=lambda t: t[j-1][3], default=None)
         if train is None:
             return None
@@ -439,7 +609,9 @@ def _metro_options(inputs, walking, routes):
         return dict(mode=key[0], name=train[j][0], path=[s[1] for s in train[i:j+1]],
                     end=via[-1][2], departure=train[i][2], via=via)
 
-    def enter(edge, name, at=0):
+    def enter(edge, name, at=0, *, point=None):
+        if station is not None and point == station:
+            return dict(mode="步行", name=name, path=[start, station], walk_seconds=0, end=60)
         return dict(edge, mode="步行", name=name, end=at + edge["walk_seconds"] + 150)
 
     def complete(legs, finish):
@@ -465,7 +637,7 @@ def _metro_options(inputs, walking, routes):
                 if not has_direct:
                     direct.append((metres(start,a) + metres(b,end), segment))
                 if len(routes) < 3 and access and not walking.finish(b):
-                    first = enter(access, name)
+                    first = enter(access, name, point=a)
                     train = ride(segment, first["end"])
                     if train and (b not in outgoing or train["end"] < outgoing[b][1]["end"]):
                         outgoing[b] = first, train, {pt for _, pt in stations[i:]}
@@ -484,7 +656,7 @@ def _metro_options(inputs, walking, routes):
         access = walking.access(a) or walking.metro_walk(None, a)
         if not access:
             continue
-        first = enter(access, name)
+        first = enter(access, name, point=a)
         train = ride(segment, first["end"])
         if not train:
             continue

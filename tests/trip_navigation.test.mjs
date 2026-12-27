@@ -26,6 +26,16 @@ test("首班車倒數使用上車時間，發車後不再倒數同一列車的�
   assert.doesNotMatch(banner(),/後發車/);
 });
 
+test("分列本站與行程上車站倒數，本站班次過期後往下一班更新",async t=>{
+  const train={...first,mode:"捷運 R 往象山",depart:950,end:1200};
+  const s=await setup(t,[{seconds:1200,station_board:{name:"淡水",departures:[30,400]},
+    boarding_station:"竹圍",legs:[{mode:"YouBike",name:"竹圍",end:500,path:[a,b],point:b},train]}]);
+  const banner=()=>s.button("next").textContent;
+  assert.match(banner(),/淡水.*下一班.*30 秒.*竹圍.*15 分 50 秒/);
+  await s.tick(31,()=>[]);
+  assert.match(banner(),/淡水.*下一班.*6 分 9 秒/);
+});
+
 async function setup(t,options=[walk,trip]) {
   const nodes={},timers=new Map(),requests=[],paint={},sources={};
   const el=()=>({children:[],style:{setProperty(){}},setAttribute(k,v){this[k]=v;},

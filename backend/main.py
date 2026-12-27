@@ -32,7 +32,7 @@ from import_mrt_timetable import station_sequences
 from .trip import choices, services
 from .trip_refresh import refresh, Uncertain
 from . import routing_startup
-from .trip_shapes import render_routes, road
+from .trip_shapes import render_routes, road, bike_seconds
 from .walking_matrix import WalkingMatrixNotReadyError, WalkingTimeMatrix
 from .trip_walking import WalkingSearch, preload_matrix
 
@@ -467,13 +467,13 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
             start, end = (lon, lat), (to_lon, to_lat)
             try:
                 with WalkingSearch(walking_matrix_path or sparse_path, start, end, inputs, snapshot) as walking:
-                    routes = choices(start, end, *inputs, walking=walking)
+                    routes = choices(start, end, *inputs, walking=walking, bike_router=bike_seconds)
                     stats = {"matrix": True, "rows": len(walking.rows), "live_pairs": walking.live_pairs,
                              "start_radius_m": walking.start_radius_m, "finish_radius_m": walking.finish_radius_m,
                              "degraded": walking.degraded}
             except (OSError, sqlite3.Error, WalkingMatrixNotReadyError) as error:
                 LOGGER.warning("步行矩陣無法使用：%s", error)
-                routes = choices(start, end, *inputs)
+                routes = choices(start, end, *inputs, bike_router=bike_seconds)
                 stats = {"matrix": False, "degraded": True}
             if not routes:
                 raise HTTPException(status_code=404, detail="此起終點之間沒有可用的步行或轉乘路徑")
