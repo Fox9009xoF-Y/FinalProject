@@ -324,3 +324,4 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
   - address_key 另外略過台北市、新北市之前的數字與連字號。沿用首輪 PBF 實際擷取列，套用相同 write_db 重建並核對原始欄位。
 
 - [ ] 第三步。GET /api/places/search，使用既有 SQLite 唯讀查詢。先測完整名稱、完整地址、名稱前綴、名稱包含、局部地址、台臺和空白、客戶端參考位置距離、雙北優先、同名異站、排序穩定、上限、錯誤處理及無庫不影響網站。回歸後跑實庫 HTTP、索引與還原驗證。只修改後端，不改前端或封裝庫。
+  - 在 create_app 註冊同步唯讀路由，放在靜態檔案之前。查詢依文字等級、可選直線距離、行政區、名稱長度與資料列 ID 排序。初版實庫測試發現部分門牌含里鄰。
