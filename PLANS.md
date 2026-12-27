@@ -339,3 +339,5 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 
 - [x] 靜態步行矩陣擴充至 121.38,24.95,121.65,25.25。沿用原三份 CSV、既有本機 Valhalla、1200 公尺有向半徑。先測邊界、跨界雙向、保留既有 NULL 和秒數、缺少的舊配對、重跑零呼叫、失敗保護及輸入異動。只在副本插入缺漏，原檔備份與新檔比對後切換。打包可還原的完整矩陣至 1227_Location_Search。
   - 先以 python extend_walking_matrix.py --workers 4 複製原庫及補算，逐筆比對後備份並切換。沿用 places_archive.pack 將完整副本打包至 data/walking-archive，python extend_walking_matrix.py --restore 可從乾淨分支還原。舊矩陣仍可補查原界外捷運出口。重現見 ROUTING.md 第 5 節，驗證見 TEST.md。
+
+- [ ] 5-1。整合起終點的名稱、地址、完整精度座標與既有行程。先測路線切換、轉乘站名、步行終點、途中位置重算、抵達與改選清除；用本機 HTTP 實庫驗證，不更動後端、轉乘演算法、入口選擇或資料庫。

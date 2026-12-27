@@ -75,3 +75,63 @@ test("滑鼠選取、Esc、查無結果與 API 失敗後仍可在地圖選點",a
   btn("end").onclick();assert.ok(pick({lngLat:{toArray:()=>[121.4,25.2]}}));
   assert.equal(btn("search").disabled,false);
 });
+
+test("原始地點與導航進度分離，座標精度、轉乘站名及原始路段不變",async t=>{
+  const {start,end,btn,calls,run,map,pick}=setup(t);
+  document.createTextNode=s=>s;
+  class Marker {setLngLat(){return this} addTo(){return this} remove(){}}
+  class LngLatBounds {extend(){}}
+  const previous=globalThis.window;
+  globalThis.window={maplibregl:{Marker,LngLatBounds}};
+  t.after(()=>{if(previous===undefined)delete globalThis.window;else globalThis.window=previous;});
+  t.mock.method(globalThis,"setInterval",()=>1);
+  t.mock.method(globalThis,"clearInterval",()=>{});
+  map.getContainer=()=>({clientWidth:800,clientHeight:600});
+  map.fitBounds=()=>{};
+  const a=[121.445012345,25.17340987],b=[121.446,25.168],c=[121.56567891,25.03312345];
+  async function choose(side,input,name,address,[lon,lat]){
+    type(input,name);run();
+    calls.at(-1).reply([{...row(name,lon),lat,address}]);await tick();
+    btn(side+"-results").children[0].onclick();
+    assert.equal(btn(side+"-address").textContent,address);
+  }
+  await choose("start",start,"淡江大學","新北市淡水區英專路151號",a);
+  await choose("end",end,"台北101","臺北市信義區市府路45號",c);
+  const leg={mode:"步行",name:"目的地",point:c,path:[b,c],walk_seconds:60,end:150};
+  const trip={seconds:150,legs:[{mode:"公車 1",name:"淡水站",board:a,point:b,path:[a,b],depart:0,end:90},leg]};
+  const direct={seconds:160,legs:[{...leg,end:160,path:[a,c]}]};
+  const requests=[];
+  globalThis.fetch=async url=>{
+    requests.push(new URL(url,"http://localhost").searchParams);
+    return {ok:true,json:async()=>({options:requests.length===1?[trip,direct]:[{seconds:60,legs:[{...leg,end:60}]}]})};
+  };
+  const coords=params=>["lon","lat","to_lon","to_lat"].map(k=>Number(params.get(k)));
+  btn("search").onclick();await tick();
+  assert.deepEqual(coords(requests[0]),[...a,...c]);
+  assert.match(btn("steps").children[0].textContent,/淡水站下車.*台北101/);
+  assert.match(btn("steps").children[1].textContent,/抵達台北101/);
+  btn("options").children[1].onclick();
+  assert.match(btn("next").textContent,/台北101/);
+  btn("options").children[0].onclick();
+  btn("confirm").onclick();btn("arrived").onclick();await tick();
+  assert.deepEqual(coords(requests[1]),[...b,...c]);
+  assert.equal(start.value,"淡江大學");
+  assert.equal(end.value,"台北101");
+  assert.equal(btn("start-address").textContent,"新北市淡水區英專路151號");
+  assert.equal(btn("end-address").textContent,"臺北市信義區市府路45號");
+  assert.match(btn("next").textContent,/台北101/);
+  assert.equal(leg.name,"目的地");
+  btn("arrived").onclick();
+  assert.match(btn("info").textContent,/已抵達.*台北101/);
+  btn("end").onclick();pick({lngLat:{toArray:()=>b}});
+  assert.equal(btn("end-address").textContent,"");
+  assert.match(end.value,/121.446/);
+  assert.equal(start.value,"淡江大學");
+  btn("search").onclick();await tick();
+  assert.deepEqual(coords(requests[2]),[...a,...b]);
+  assert.doesNotMatch(btn("next").textContent,/台北101/);
+  type(start,"改選");
+  assert.equal(btn("start-address").textContent,"");
+  btn("clear").onclick();
+  assert.equal(start.value+end.value+btn("end-address").textContent,"");
+});
