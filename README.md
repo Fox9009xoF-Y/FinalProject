@@ -1,82 +1,64 @@
-# 雙北交通圖台與 YouBike
+# 雙北轉乘服務網站
 
-## 啟動圖台
+在地圖上選擇起點與終點，比較步行、公車、捷運和 YouBike 組成的行程。選定路線後，可沿途查看下車倒數、捷運出口和下一段步行時間，抵達轉乘點時再確認下一步。
 
-在專案根目錄開兩個 PowerShell 視窗。請使用 Python 3.12 或更新版本。
+## 在本機啟動
 
-1. 在第一個視窗執行 `python .\youbike_integration.py --watch`。臺北約每 60 秒、新北約每 300 秒更新一次。只抓取一次時省略 `--watch`。
-2. 在第二個視窗執行 `python -m http.server 8000 --bind 127.0.0.1`，開啟 [本機圖台](http://127.0.0.1:8000/)。
-3. 點選 YouBike 站點查看可借車及可還空位。瀏覽器每 60 秒讀取一次快照。擷取或來源更新時間超過 10 分鐘時，站點仍可定位，車位不作即時顯示。
-
-兩市各自寫入 `data/youbike-runtime/<城市>/`。合併後的 `stations.geojson` 提供圖台和捷運替代查詢，`bike.csv` 提供離線轉乘矩陣。兩份輸出使用相同的站點 ID（例如 `Taipei:001`），保留前導零。即時快照及歷史資料保存在本機。
-
-## 接上既有功能
-
-- **路網與步行時間**：依 [ROUTING.md](ROUTING.md) 建置本機 Valhalla 路網。`build_walking_matrix.py` 可把公車站、YouBike 站及每個捷運出口的全站點有向步行秒數存入 SQLite；後端以 `/api/walking-time` 查詢。公車站及 YouBike 的 `id,lon,lat` 輸入須先有真實站點資料；YouBike 可使用 `data/youbike-runtime/bike.csv`。
-- **捷運替代方案**：`mrt_module.py` 的紅級及中斷結果會讀取 `data/youbike-runtime/stations.geojson`，分別在起點與目的地直線 300 公尺內找可借車及可還車的營運站點。兩端都有新鮮資料才回傳 `available`。這是查詢當下的站點狀態，車位可能隨時間改變。
-- **離線重建**：若已有兩市的 `latest.json`，可執行 `python .\youbike_integration.py --from-snapshots`。保留原擷取時間，不會把舊快照標成剛更新。
-- **原擷取工具**：可繼續單獨執行 `python .\youbike_fetcher.py --city Taipei --once --output data/youbike-runtime/Taipei`。
-
-## 原 YouBike 分支使用說明
-
-# YouBike 即時資料抓取程式
-
-使用縣市政府公開資料來源下載站點狀態，不需要 API 金鑰或第三方 Python 套件。程式預設抓取臺北市；目前內建臺北、新北、桃園、臺中、高雄。
-
-## 執行方式
-
-需要 Python 3.10 或更新版本。開啟 PowerShell，切換到這個資料夾：
+使用 Windows PowerShell，在專案根目錄執行以下指令。建議使用 Python 3.12 和支援 WebGL 的瀏覽器。底圖與即時交通資料需要網路連線。
 
 ```powershell
-cd <你的 FinalProject 專案目錄>
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install fastapi==0.116.1 uvicorn==0.35.0
+python .\launch_website.py
 ```
 
-持續抓取臺北市資料（預設每 60 秒一次）：
+啟動後會自動開啟 [雙北轉乘服務網站](http://127.0.0.1:8000/)。使用期間請保留終端機視窗，按 `Ctrl+C` 停止服務。下次啟動只需重新啟用虛擬環境並執行最後一行。
+
+網站由 FastAPI 同時提供前端與交通 API。直接開啟根目錄的 `index.html` 只能使用獨立圖台。完整網站會自行更新公車與 YouBike 資料，無須另外啟動抓取器。
+
+## 第一次查路線
+
+1. 等地圖載入，在「最快路線」按 **在地圖選起點**，再點地圖上的出發位置。按 **在地圖選終點**，點選目的地。
+2. 按 **搜尋**。方案會陸續出現，點選各方案可對照地圖走向、預估時間和轉乘順序。搜尋期間若出現更快的方案，畫面會提示並保留目前選擇。
+3. 按 **選擇該路線** 開始導航。每到一個提示地點，按 **我到了，下一步** 推進行程。若出現新方案，可選擇續走原路線或接受重新推薦。
+4. 按 **清除** 結束本次行程，重新選點。
+
+也可以直接在地圖上點選公車、站牌或 YouBike 站，查看路線、到站預估或可借車數與可還空位。按 **只看捷運** 可集中查看捷運路線、車站、出口與列車。底圖可切換 OpenFreeMap 深色向量圖、國土測繪中心通用電子地圖（EMAP）與正射影像（PHOTO2）。
+
+## 即時資料與估算限制
+
+| 資訊 | 如何解讀 |
+| --- | --- |
+| 公車與 YouBike | 後端每 45 秒嘗試更新一次。上游資料可能延遲，請留意頁面顯示的更新時間與錯誤訊息。借還車數量可能在抵達前改變。 |
+| 捷運列車 | 設定歐噴權杖後，後端每 30 秒查詢到站資訊，依車次與行進路徑推估位置。資料不足時可由班表備援。地圖箭頭代表推估位置。 |
+| 步行與騎乘 | 本機路網或矩陣缺漏時，部分路段會使用估算值。請依現場出入口、道路通行狀況與號誌調整行程。 |
+
+## 選配服務
+
+基本啟動可略過以下設定。若要在啟動時輸入歐噴權杖並檢查本機路網，請在已安裝相依套件的 PowerShell 環境執行：
 
 ```powershell
-python .\youbike_fetcher.py
+.\啟動網站.cmd
 ```
 
-抓取其他內建縣市：
+- **歐噴即時到站**　啟動器會沿用環境變數 `OPENFUN_API_TOKEN`。未設定時可隱藏輸入本次使用的權杖，或直接按 Enter 略過。請勿將權杖寫入版本庫。
+- **Valhalla 路網**　首次使用請依 [路網與時間矩陣建置指南](ROUTING.md) 準備圖資、建立 Docker 容器與步行矩陣。啟動器會嘗試開啟 Docker Desktop 並啟動既有的 `taipei-valhalla` 容器。預設服務位址為 `http://127.0.0.1:8002`，最多等待 60 秒，逾時後網站會先以估算模式啟動。
+
+## 開發與資料工具
+
+- [前端](frontend/) 使用 MapLibre GL JS 與 Turf 繪製圖層、顯示路線與導航提示。[後端](backend/) 負責交通資料快取、行程搜尋與途中重算。啟動後可查閱 [FastAPI 互動文件](http://127.0.0.1:8000/docs)。
+- [捷運模組說明](MRT.md) 涵蓋出口選擇、站間時間與末班車風險判定。
+- 若只想收集雙北 YouBike 資料，執行 `python .\youbike_integration.py --watch`。合併的站點圖層 `stations.geojson` 與矩陣輸入檔 `bike.csv` 位於 `data/youbike-runtime/`。資料來自 [臺北市](https://data.taipei/dataset/detail?id=c6bc8aed-557d-41d5-bfb1-8da24f78f2fb) 與 [新北市](https://data.gov.tw/dataset/146969) 開放資料。
+
+### 執行測試
+
+完整測試另需 Node.js、HTTPX 與路網工具套件。在已啟用的虛擬環境執行：
 
 ```powershell
-python .\youbike_fetcher.py --city NewTaipei
-python .\youbike_fetcher.py --city Taoyuan
-python .\youbike_fetcher.py --city Taichung
-python .\youbike_fetcher.py --city Kaohsiung
+python -m pip install httpx -r requirements-routing.txt
+python -m unittest discover -s tests -p "test_*.py"
+node --test tests/*.test.mjs
 ```
 
-只抓一次後結束，或自行指定抓取頻率：
-
-```powershell
-python .\youbike_fetcher.py --city Taipei --once
-python .\youbike_fetcher.py --city Taipei --interval 120
-```
-
-按 `Ctrl+C` 可停止持續抓取。若 Python 指令無法使用，可改試 `py`。
-
-## 輸出檔案
-
-程式會在 `data` 資料夾建立或更新：
-
-- `latest.json`：最近一次的完整原始回應、擷取時間、來源網址。
-- `latest.csv`：最近一次的整理欄位，可用 Excel 開啟。
-- `history_YYYYMMDD.csv`：當日每次抓取的站點歷史資料；每天自動換新檔。
-
-CSV 欄位包含擷取時間、城市、站點代碼與名稱、行政區、地址、可借車數、電輔車數、可還空位、總車位、營運狀態、資料更新時間與座標。部分縣市來源未提供的欄位會留白。資料來源本身的更新頻率依縣市不同，抓得更頻繁不代表上游資料更新得更快。
-
-## 官方資料來源
-
-- [臺北市資料大平臺：YouBike2.0 即時資訊](https://data.taipei/dataset/detail?id=c6bc8aed-557d-41d5-bfb1-8da24f78f2fb)
-- [新北市：YouBike2.0 即時資料](https://data.gov.tw/dataset/146969)
-- [桃園市：公共自行車即時服務資料](https://data.gov.tw/dataset/28228)
-- [臺中市：YouBike2.0 租借站與即時車位資料](https://data.gov.tw/dataset/136781)
-- [高雄市：YouBike2.0 即時資訊](https://data.gov.tw/dataset/173477)
-
-## 自訂資料來源
-
-可用 `--url` 指定其他縣市的官方 JSON 或 CSV 開放資料網址，並用 `--city` 填寫輸出中的城市名稱：
-
-```powershell
-python .\youbike_fetcher.py --city Hsinchu --url "官方資料網址" --interval 300
-```
+[驗收清單](VERIFY.md) 包含實機與固定資料驗證。各次測試結果及未驗證項目請見 [測試紀錄](TEST.md)。
