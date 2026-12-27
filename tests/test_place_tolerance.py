@@ -68,3 +68,13 @@ class SearchTolerance(unittest.TestCase):
         for q in ("台車", "麥%勞", "麥_勞", "Apple台北102", "淡水魚人馬頭", "１２３４"):
             self.assertEqual(self.query(q), [], q)
         self.assertEqual(self.query("麥當勞")[0]["match"], "name_exact")
+
+    def test_whole_fuzzy_before_nearby_prefix(self):
+        path = self.path.with_name("priority.db")
+        write_db(path, [
+            ("bus", "near", "臺北車站(忠孝)", "", "", "臺北市", 121.5, 25),
+            ("mrt", "full", "台北車站", "", "", "臺北市", 121.51, 25),
+        ], {})
+        with TestClient(create_app(offline=True, places_path=path)) as client:
+            res = client.get("/api/places/search", params=dict(q="台北車戰", lon=121.5, lat=25))
+            self.assertEqual([r["source_id"] for r in res.json()["results"]], ["full", "near"])

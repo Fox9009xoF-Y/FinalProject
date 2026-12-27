@@ -135,3 +135,16 @@ test("原始地點與導航進度分離，座標精度、轉乘站名及原始�
   btn("clear").onclick();
   assert.equal(start.value+end.value+btn("end-address").textContent,"");
 });
+
+test("相近名稱有提示，點選前不自動改寫輸入或套用座標",async t=>{
+  const {start,btn,calls,run,layers}=setup(t);
+  type(start,"台北車戰");run();
+  calls[0].reply([{...row("台北車站",121.5),match:"fuzzy"}]);await tick();
+  const item=btn("start-results").children[0];
+  assert.match(item.children[1].textContent,/相近名稱/);
+  assert.equal(start.value,"台北車戰");
+  assert.equal(layers.journey.length,0);
+  item.onclick();
+  assert.equal(start.value,"台北車站");
+  assert.deepEqual(layers.journey[0].geometry.coordinates,[121.5,25]);
+});

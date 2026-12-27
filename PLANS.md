@@ -355,3 +355,4 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 ### 6-1 搜尋容錯與模糊搜尋
 - [ ] 既有 SQLite 唯讀，沿用 GET /api/places/search。先測簡體、臺台、空白、雙向全半形、簡稱、捷運站、部分名稱、中文數字段與不完整門牌。驗證單字替換、增刪、相鄰對調，保留距離、上限、原始資料與精確優先，拒絕跨區、錯號碼與萬用字元擴張。
 - 先跑 python -B -m unittest discover -s tests -p "test_place_tolerance.py" -v，再跑完整 Python 與 Node、實庫及瀏覽器驗證。只做 6-1。
+- 實庫輸入「台北車戰」時，較近的「臺北車站(忠孝)」排在完整名稱前。補測先排完整名稱的一字差異、再排近似前綴。下拉選單明示相近名稱，必須經使用者選取才帶入座標。
