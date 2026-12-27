@@ -74,3 +74,13 @@ class PlaceAliases(unittest.TestCase):
         self.assertEqual(self.query("古亭")[0]["name"], "古亭")
         side.unlink()
         self.assertEqual(self.query("北車")[0]["name"], "台北車站")
+
+    def test_old_name_warning_and_invalid_fragments(self):
+        build(self.path, [("n42", {"old_name":"某店", "name:en":"(Bad Fragment"}),
+                          ("w42", {"alt_name":"某店"})])
+        found = self.query("某店", lon=121.5, lat=25)
+        self.assertEqual([r["source_id"] for r in found], ["w42","n42"])
+        self.assertEqual(found[1]["alias_origin"], "old_name")
+        self.assertEqual(found[1]["matched_alias"], "某店")
+        self.assertEqual(found[1]["name"], "甲商店")
+        self.assertEqual(self.query("(Bad Fragment"), [])
