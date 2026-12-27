@@ -244,3 +244,10 @@ dd { margin: 0; }
   .place-field input { font-size: 16px; }
   .place-results { max-height: min(12rem, 23dvh); }
 }
+.place-address:not(:empty) {
+  margin: .28rem .15rem .35rem;
+  font-size: .83rem;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}

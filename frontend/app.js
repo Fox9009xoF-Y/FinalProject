@@ -1146,7 +1146,9 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
   const picks = [element("start"), element("end")];
   const search = element("search"), clear = element("clear"), info = element("info");
   const arrived = element("arrived"), list = element("options");
+  // 表單保留使用者選定的原始座標，途中位置只用於繪圖與下一段重算。
   const points = [null, null], markers = [];
+  let progressPoint = null;
   const colors = ["#ff68bd", "#65e1ff", "#ffda78"];
   let picking = null, revision = 0, timer, routes = [], active = 0, epoch, busy = false;
   const offer = element("offer");
@@ -1270,7 +1272,7 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
       const point=result.position || here.point;
       const pos=projectToTrack(point,ridden.path);
       if (pos && pos.distanceAlong>1) remember([...ridden.path.slice(0,pos.nextVertex),pos.coordinate]);
-      points[0]=point;
+      progressPoint=point;
       epoch=Number.isFinite(stamp)?stamp:time;
       routes=[{...original,original:true,confirmed:true}];
       offer.hidden=true;
@@ -1286,7 +1288,7 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
           else {
             offer.hidden=false;
             showComparison();
-            element("directions").textContent=transferText(alternative,alight);
+            element("directions").textContent=transferText(displayRoute(alternative),alight);
           }
         }
       } else dismissed=null;
@@ -1368,7 +1370,7 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
       features.push({ type: "Feature", geometry: { type: "Point", coordinates }, properties: {radius} });
       bounds.push(coordinates);
     }
-    points.filter(Boolean).forEach(p => dot(p, 7));
+    [progressPoint ?? points[0], points[1]].filter(Boolean).forEach(p => dot(p, 7));
     let alt = 1;
     routes.forEach((route, i) => {
       const selected = Number(i === active), color = colors[selected ? 0 : alt++];
@@ -1419,13 +1421,23 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
   function closePlaces() {
     menus.forEach(close => close());
   }
+  const addresses = [element("start-address"), element("end-address")];
   function showEndpoints() {
     points.forEach((point, i) => {
+      const place = choices[i];
+      const address = place?.address || "";
+      addresses[i].textContent = address === place?.name ? "" : address;
       if (!point) return;
-      const place = choices[i]?.point === point ? choices[i].place : null;
       fields[i].value = place ? place.name : point.map(n => n.toFixed(5)).join(", ");
-      fields[i].title = place?.address || fields[i].value;
+      fields[i].title = address || fields[i].value;
     });
+  }
+  // 「目的地」只在顯示時替換。原路段名稱仍供方案比對及後端重新推薦。
+  function displayRoute(route) {
+    const last = route.legs.at(-1);
+    const name = choices[1]?.name;
+    if (!name || last?.mode !== "步行" || !["目的地", "終點"].includes(last.name)) return route;
+    return {...route, legs:[...route.legs.slice(0,-1), {...last, name}]};
   }
   fields.forEach((field, i) => {
     if (!field.addEventListener) return;
@@ -1447,7 +1459,7 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
       onSelect();
       const point = [place.lon, place.lat];
       points[i] = point;
-      choices[i] = {point, place};
+      choices[i] = place;
       draw();
       select(null);
       map.easeTo({center:point, zoom:Math.max(map.getZoom?.() ?? 15, 15), duration:350});
@@ -1478,7 +1490,7 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
     controller?.abort();
     controller=null;
     pendingOffer=null;
-    if (reason === "clear") { history.length = 0; dismissed=null; }
+    if (reason === "clear") { progressPoint = null; history.length = 0; dismissed=null; }
     if (reason !== "advance") {
       mapFirst = false;
       cancelWatch?.();
@@ -1530,6 +1542,7 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
     const steps = element("steps");
     steps.replaceChildren();
     showEndpoints();
+    const displayLegs = displayRoute(current).legs;
     const countdowns = [];
     let number = 0;
     for (const [index, leg] of current.legs.entries()) {
@@ -1546,7 +1559,7 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
       const stamp = time.toLocaleTimeString("zh-TW", { hour12:false, hour:"2-digit", minute:"2-digit" });
       const warning = leg.missing ? "（缺路網）" : "";
       const render = eta => {
-        const text = stamp + "　" + stepInstruction(current.legs, index, via, detail + eta) + warning;
+        const text = stamp + "　" + stepInstruction(displayLegs, index, via, detail + eta) + warning;
         if (row.textContent !== text) row.textContent = text;
       };
       if (!via && /^(公車|捷運) /.test(leg.mode) && Number.isFinite(leg.end)) {
@@ -1564,7 +1577,7 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
       (current.missing ? "有 " + current.missing + " 段缺少路網，僅標站點。" : "");
     element("banner").hidden = false;
     arrived.disabled = busy;
-    const nextStop = "下一站 → " + current.legs[0].name;
+    const nextStop = "下一站 → " + displayLegs[0].name;
     const boardings = current.legs.filter((leg, i, legs) =>
       Number.isFinite(leg.depart) && (!i || !isViaStop(legs[i-1], leg)));
     function update() {
@@ -1682,14 +1695,14 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
     const previous = {...route, legs:route.legs.slice(index)};
     const origin = [...reached.point];
     for (const leg of route.legs.slice(0,index+1)) remember(leg.path);
-    points[0] = origin;
+    progressPoint = origin;
     if (pendingOffer && index+1<pendingOffer.alight) {
       const passed=index+1;
       routes=routes.map(r=>({...r,legs:r.legs.slice(passed).map(l=>shiftLeg(l,-reached.end)),
         seconds:r.seconds-reached.end}));
       pendingOffer.alight-=passed;
       epoch=Date.now();
-      element("directions").textContent=transferText(routes[1],pendingOffer.alight);
+      element("directions").textContent=transferText(displayRoute(routes[1]),pendingOffer.alight);
       showComparison();
       choose(0);
       return;
@@ -1698,7 +1711,7 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
     reset(tail.length ? "advance" : "finish");
     select(null);
     if (!tail.length) {
-      info.textContent = "已抵達目的地。";
+      info.textContent = choices[1]?.name ? "已抵達「" + choices[1].name + "」。" : "已抵達目的地。";
       search.disabled = true;
       return;
     }
