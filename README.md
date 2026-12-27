@@ -9,7 +9,7 @@
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install fastapi==0.116.1 uvicorn==0.35.0
+python -m pip install fastapi==0.116.1 uvicorn==0.35.0 opencc-python-reimplemented==0.1.7
 python .\launch_website.py
 ```
 
@@ -18,6 +18,8 @@ python .\launch_website.py
 網站由 FastAPI 同時提供前端與交通 API。直接開啟根目錄的 `index.html` 只能使用獨立圖台。完整網站會自行更新公車與 YouBike 資料，無須另外啟動抓取器。
 
 ## 第一次查路線
+
+起終點可輸入簡體或繁體、全形或半形，例如「北车」、「捷運台北101站」、「信义区市府路４５」。一般搜尋查無結果時，系統會嘗試比對差一個字的名稱，並在選單標示「相近名稱」。請確認地點後再選取。門牌號碼不會自動更正。既有地點資料庫無需重建。
 
 1. 等地圖載入，在「最快路線」按 **在地圖選起點**，再點地圖上的出發位置。按 **在地圖選終點**，點選目的地。
 2. 按 **搜尋**。方案會陸續出現，點選各方案可對照地圖走向、預估時間和轉乘順序。搜尋期間若出現更快的方案，畫面會提示並保留目前選擇。

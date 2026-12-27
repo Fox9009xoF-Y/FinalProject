@@ -4,8 +4,10 @@ from math import asin, cos, radians, sin, sqrt
 from pathlib import Path
 import re
 import sqlite3
+import unicodedata
 
 from fastapi import FastAPI, HTTPException, Query
+from opencc import OpenCC
 
 LABELS = {"shop": "店家", "landmark": "地標", "address": "地址",
           "mrt": "捷運站", "bus": "公車站", "youbike": "YouBike"}
@@ -13,9 +15,63 @@ ADDRESS_WINDOW = 512
 FIELDS = "id,kind,source_id,name,address,city,lon,lat"
 
 
+# 別名只比對整個查詢，不在其他店名內替換簡稱。
+ALIASES = {
+    "北車": "台北車站", "台北火車站": "台北車站", "taipeimainstation": "台北車站",
+    "台大": "國立台灣大學", "ntu": "國立台灣大學", "師大": "國立台灣師範大學",
+    "政大": "國立政治大學", "淡大": "淡江大學", "北科大": "國立台北科技大學",
+    "北市動物園": "台北市立動物園", "木柵動物園": "台北市立動物園",
+    "漁人碼頭": "淡水漁人碼頭", "台北101站": "台北101/世貿",
+    "101站": "台北101/世貿", "世貿站": "台北101/世貿",
+}
+CONVERTER = OpenCC("s2tw")
+
+
 def normalize(text):
-    key = text.strip().replace(" ", "").replace("臺", "台").lower()
+    key = "".join(unicodedata.normalize("NFKC", text).split()).replace("臺", "台").lower()
     return re.sub(r"^[0-9-]+(?=台北市|新北市)", "", key)
+
+
+def traditional(key):
+    return CONVERTER.convert(key).replace("臺", "台").replace("裡", "里")
+
+
+def address_variant(key):
+    # 只展開路段與缺少的號字，不更改巷弄、門牌數字或行政區。
+    key = re.sub(r"(?<=[路街道])([1-9])段",
+                 lambda m: "一二三四五六七八九"[int(m[1])-1]+"段", key)
+    if re.search(r"[路街段巷弄道][0-9]+$", key):
+        key += "號"
+    return key
+
+
+def fuzzy_names(db, key):
+    # 三字以上才放寬一個字。數字、地址、標點均不得以錯字補猜。
+    if not re.fullmatch(r"[a-z\u3400-\u9fff]{3,32}", key) or re.search(r"[區路街巷弄段號樓]$", key):
+        return
+    # 一次增刪、替換或相鄰對調後，開頭兩字至少一個仍在前三字內。
+    # 僅讀名稱索引，避免掃描三百多萬個門牌或為每個字產生 SQL。
+    choices = set()
+    letter = r"[a-z\u3400-\u9fff]"
+    for i, char in enumerate(key):
+        left, right = key[:i], key[i+1:]
+        choices.update((left+letter+right, left+letter+char+right))
+        if len(key) > 3:
+            choices.add(left+right)
+        if right:
+            choices.add(left+right[0]+char+right[1:])
+    pattern = re.compile("|".join(sorted(choices)))
+    complete, prefixes = [], []
+    for (name,) in db.execute("""
+        SELECT DISTINCT name_key FROM places WHERE name_key>''
+        AND (instr(substr(name_key,1,3),?) OR instr(substr(name_key,1,3),?))
+    """, key[:2]):
+        if pattern.fullmatch(name):
+            complete.append(name)
+        elif len(key) >= 4 and pattern.match(name):
+            prefixes.append(name)
+    yield complete
+    yield prefixes
 
 
 def metres(lon, lat, x, y):
@@ -24,7 +80,7 @@ def metres(lon, lat, x, y):
     return 12742000 * asin(sqrt(min(1, a)))
 
 
-def tiers(db, key):
+def tiers(db, original, seen):
     # 所有欄位與條件都由程式指定，查詢文字一律使用參數。
     def rows(where, *values):
         return db.execute(f"SELECT {FIELDS} FROM places WHERE {where}", values)
@@ -34,7 +90,53 @@ def tiers(db, key):
         return rows(f"{column} >= ? AND {column} < ? ORDER BY {column},id LIMIT ?",
                     value, value+chr(0x10ffff), ADDRESS_WINDOW+1)
 
-    yield "name_exact", [rows("name_key=?", key)]
+    key = traditional(original)
+    keys = list(dict.fromkeys((original, key)))
+    for value in keys:
+        yield "name_exact", [rows("name_key=?", value)]
+
+    # 舊庫只正規化 ASCII 空格與臺台。僅對含全形字的名稱再做 NFKC。
+    if key.isascii() or re.search("[a-z0-9]", key):
+        wide = [name for name, in db.execute(
+            "SELECT DISTINCT name_key FROM places WHERE name_key>'' AND name_key GLOB '*[！-～　]*'")
+            if normalize(name) in keys]
+        if wide:
+            yield "name_exact", (rows("name_key=?", name) for name in wide)
+
+    address = address_variant(key)
+    address_keys = list(dict.fromkeys([*keys, address]))
+    exact, unit_matches = address_matches(rows, address_keys, address)
+    yield "address_exact", exact
+
+    station = key.removeprefix("捷運")
+    if station != key or station.endswith("站"):
+        targets = {station, station.removesuffix("站"), ALIASES.get(station, station)}
+        yield "station", (rows("name_key=? AND kind='mrt'", name) for name in targets if name)
+    if key in ALIASES:
+        target = ALIASES[key]
+        yield "alias", [rows("name_key=?", target)]
+        if target.endswith("大學"):
+            yield "alias", [rows("name_key>? AND name_key<? AND substr(name_key,-2)='校區'",
+                                 target, target+chr(0x10ffff))]
+
+    yield "name_prefix", [rows("name_key>? AND name_key<?", value, value+chr(0x10ffff))
+                          for value in keys]
+    # 略過數百萬個空名稱，僅在有名的索引項中做包含比對。
+    yield "name_contains", [rows("name_key>'' AND instr(name_key,?)>1", value) for value in keys]
+
+    parts = []
+    for value in address_keys:
+        parts.extend([prefix("address_key", value), prefix("street_key", value)])
+        if not value.startswith(("台北市","新北市")):
+            parts.extend(prefix("address_key", city+value) for city in ("台北市","新北市"))
+    yield "address_partial", parts + unit_matches
+
+    if not seen:
+        for names in fuzzy_names(db, key):
+            yield "fuzzy", (rows("name_key=?", name) for name in names)
+
+
+def address_matches(rows, keys, key):
     # 有些匯入門牌在區名與道路間多了「西村里8鄰」。先用路名索引，
     # 再核對行政區與完整門牌，避免把別區、其他路段的同號地址帶進來。
     district = re.match(r"^((?:台北市|新北市)?[^區]{1,5}區)(.+)$", key)
@@ -43,7 +145,7 @@ def tiers(db, key):
         area, tail = tail[:3], tail[3:]
     roads = [tail[:m.end()] for m in re.finditer("[路街段巷弄道]", tail)
              if m.end() < len(tail)]
-    exact = [rows("address_key=?", key)]
+    exact = [rows("address_key=?", value) for value in keys]
     unit_matches = []
     if roads:
         params = ",".join("?" for _ in roads)
@@ -54,17 +156,7 @@ def tiers(db, key):
         if "號" in tail:
             exact.append(rows(where+" AND substr(address_key,-length(?))=?", *values, tail, tail))
         unit_matches.append(rows(where+" ORDER BY street_key,id LIMIT ?", *values, ADDRESS_WINDOW+1))
-    yield "address_exact", exact
-    if key.endswith("站") and len(key)>1:
-        yield "station", [rows("name_key=? AND kind='mrt'", key[:-1])]
-    yield "name_prefix", [rows("name_key>? AND name_key<?", key, key+chr(0x10ffff))]
-    # 略過數百萬個空名稱，僅在有名的索引項中做包含比對。
-    yield "name_contains", [rows("name_key>'' AND instr(name_key,?)>1", key)]
-
-    parts = [prefix("address_key", key), prefix("street_key", key)]
-    if not key.startswith(("台北市","新北市")):
-        parts.extend(prefix("address_key", city+key) for city in ("台北市","新北市"))
-    yield "address_partial", parts + unit_matches
+    return exact, unit_matches
 
 
 def search(path, key, limit, lon, lat):
@@ -74,7 +166,7 @@ def search(path, key, limit, lon, lat):
     with closing(sqlite3.connect(Path(path).resolve().as_uri()+"?mode=ro", uri=True,
                                  timeout=1)) as db:
         db.row_factory = sqlite3.Row
-        for match, cursors in tiers(db, key):
+        for match, cursors in tiers(db, key, seen):
             candidates = []
             for cursor in cursors:
                 for i, row in enumerate(cursor):
@@ -106,7 +198,8 @@ def register_place_search(app: FastAPI, path: Path):
                limit: int = Query(8, ge=1, le=20),
                lon: float | None = Query(None, ge=-180, le=180),
                lat: float | None = Query(None, ge=-90, le=90)):
-        """經緯度可一起省略。提供時，同級依直線距離排序。部分地址每個索引範圍最多取 512 筆。"""
+        """支援繁簡、全半形及常用別名。無結果時，純文字名稱可容許一字差異。
+        經緯度可一起省略。提供時，同級依直線距離排序。部分地址每個索引範圍最多取 512 筆。"""
         key = normalize(q)
         if not key or "\x00" in key:
             raise HTTPException(422, "請輸入有效的地點名稱或地址")

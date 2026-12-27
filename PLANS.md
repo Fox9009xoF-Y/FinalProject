@@ -353,7 +353,9 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - [x] 行程地圖依同車續乘、上下車及出口 ID 繪點。以黃虛線標示站內示意連接，縮放結束重排站名。直接載入新版 app.js、style.css，無需重建資料庫。沿用 FastAPI 啟動流程，搜尋後切換、確認及清除路線。自動測試與實機限制詳見 TEST.md。
 
 ### 6-1 搜尋容錯與模糊搜尋
-- [ ] 既有 SQLite 唯讀，沿用 GET /api/places/search。先測簡體、臺台、空白、雙向全半形、簡稱、捷運站、部分名稱、中文數字段與不完整門牌。驗證單字替換、增刪、相鄰對調，保留距離、上限、原始資料與精確優先，拒絕跨區、錯號碼與萬用字元擴張。
+- [x] 既有 SQLite 唯讀，沿用 GET /api/places/search。先測簡體、臺台、空白、雙向全半形、簡稱、捷運站、部分名稱、中文數字段與不完整門牌。驗證單字替換、增刪、相鄰對調，保留距離、上限、原始資料與精確優先，拒絕跨區、錯號碼與萬用字元擴張。
 - 先跑 python -B -m unittest discover -s tests -p "test_place_tolerance.py" -v，再跑完整 Python 與 Node、實庫及瀏覽器驗證。只做 6-1。
 - 實庫輸入「台北車戰」時，較近的「臺北車站(忠孝)」排在完整名稱前。補測先排完整名稱的一字差異、再排近似前綴。下拉選單明示相近名稱，必須經使用者選取才帶入座標。
 - 實庫稽核別名時，師大只有校區名稱，補測「師大」比對各校區並排除同前綴的系所。
+- [x] 使用網站 Python 環境執行 python -m pip install opencc-python-reimplemented==0.1.7，再用 python launch_website.py 重啟。無須重建資料庫。查詢先做 NFKC、空白、臺台、原文及 OpenCC 字形比對。支援路段數字及省略號字、15 組別名與校區。
+- [x] 一般比對無結果才查名稱索引，接受 3–32 個中英文字、單字差異，4 字起可比對近似前綴。match 新增 alias、fuzzy，前端顯示相近名稱並保留手動選取。回歸與實庫結果見 TEST.md。

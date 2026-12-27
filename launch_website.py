@@ -8,11 +8,12 @@ from getpass import GetPassWarning, getpass
 
 try:
     import fastapi
+    import opencc
     import uvicorn
 except ImportError as error:
     raise SystemExit(
         f"{error}\nInstall dependencies with:\n"
-        "python -m pip install fastapi==0.116.1 uvicorn==0.35.0"
+        "python -m pip install fastapi==0.116.1 uvicorn==0.35.0 opencc-python-reimplemented==0.1.7"
     ) from error
 
 

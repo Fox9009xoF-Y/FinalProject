@@ -1083,7 +1083,8 @@ function bindPlaceInput(input, list, status, reference, edit, choose, selected) 
       const detail = place.address && place.address !== place.name ? place.address : place.city;
       const range = distance == null ? "" : distance < 1000 ? distance + " 公尺" :
         (distance / 1000).toFixed(1) + " 公里";
-      meta.textContent = [place.category, detail, range].filter(Boolean).join(" · ");
+      const hint = place.match === "fuzzy" ? "相近名稱" : "";
+      meta.textContent = [hint, place.category, detail, range].filter(Boolean).join(" · ");
       item.append(title, meta);
       item.onmousedown = event => event.preventDefault();
       item.onclick = () => accept(i);
@@ -1835,6 +1836,8 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers, metroLayers 
     run(previous,origin);
   }
   arrived.onclick = () => arrive();
+  // 初始圖層與未選取的表單同步，候選文字本身不代表選點。
+  draw();
   select(null);
   const pick = event => {
     if (picking === null) return false;
