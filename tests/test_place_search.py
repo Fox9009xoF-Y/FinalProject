@@ -78,3 +78,22 @@ class PlaceSearch(unittest.TestCase):
             self.assertEqual(client.get("/").status_code,200)
             if state=="absent":
                 self.assertFalse(bad.exists())
+
+    def test_neighbourhood(self):
+        path = self.path.with_name("neighbours.db")
+        streets = [("信義區西村里8鄰市府路45號","市府路"),
+                   ("信義區市府路45號2樓","市府路"),
+                   ("信義區西村里8鄰東市府路45號","東市府路"),
+                   ("其他區其他里市府路45號","市府路")]
+        rows = [("address",str(i),"","110051臺北市"+addr,street,"臺北市",121.5,25)
+                for i,(addr,street) in enumerate(streets)]
+        rows.extend(("address","a"+str(i),"",f"臺北市甲區乙路{i}號","乙路","臺北市",121.5,25)
+                    for i in range(520))
+        write_db(path,rows,{})
+        with TestClient(create_app(offline=True,places_path=path)) as client:
+            for q in ("台北市信義區市府路45號","信義區市府路45號"):
+                found = client.get("/api/places/search",params={"q":q}).json()["results"]
+                self.assertEqual([r["source_id"] for r in found],["0","1"])
+            wide = client.get("/api/places/search",params={"q":"乙路"}).json()
+            self.assertTrue(wide["partial_window_limited"])
+            self.assertEqual(len(wide["results"]),8)
