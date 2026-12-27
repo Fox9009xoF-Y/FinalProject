@@ -346,3 +346,7 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 
 - [x] 修正淡水漁人碼頭步行誤搭渡輪。先測行程畫線、步行矩陣及捷運出口步行的渡輪排除與端點匹配，確認回傳含渡輪時不畫成步行。以本機 Valhalla 對照淡水站至兩個同名地點及碼頭跨岸路段，檢查既有矩陣，回歸原行程功能。
   - 共用 backend/walk_policy.py，Valhalla 行人與輪椅路由排除 ferry 路段和端點吸附。行程畫線、捷運出口若仍含渡輪就捨棄，步行矩陣採相同避船選項。重新啟動原網站後重新查詢，無須重建圖資與資料庫。
+
+### 行程地圖站點與轉乘銜接
+- [ ] 先以 node --test tests/metro_journey.test.mjs 驗證半徑 14、逐站名稱、原出口編號、站內換線與省略零距離步行。沒有路網線時不得自行跨區連線。
+- 前端以既有行程及捷運圖資繪製，保留搜尋及轉乘演算法。重跑 Node、Python、瀏覽器行程與 VERIFY.md。
