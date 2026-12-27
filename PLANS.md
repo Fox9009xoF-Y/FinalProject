@@ -366,3 +366,7 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - 使用者明確排除舊名。以排除 old_name、各語言與年代版本的測試取代本輪舊名展示案例。保留同詞現名、在地稱呼與括號不完整排除測試。
 - [x] 建庫環境 osmium 4.4.0，執行 python build_place_aliases.py。先核對來源 SHA-256，再以 OSM 類型與編號查雙北有名稱的地點，採現行標籤並剔除同物件的舊名，加入交通與學校簡稱。依正規化名稱及地點去重，檢查完成後替換 data/places.aliases.sqlite3。原庫無變更。
 - [x] 重啟 FastAPI 後自動讀取同版別名表。支援完整與兩字以上前綴比對，核對原始 ID、種類及座標。完成實庫、瀏覽器及回歸檢查，限制見 TEST.md。
+
+### 6-2 雙北政府公開門牌
+- [ ] 雙市民政局 CSV 先測欄位與行政區、TWD97 轉 WGS84、里鄰郵遞區號與樓層去重、保留巷弄和附號、錯誤座標排除、地名式地址、既有店家地址與別名版本不變、分卷還原補入與重複升級拒絕、損毀保護、搜尋結果。
+- 先跑 python -B -m unittest discover -s tests -p "test_build_doors.py" -v。以原庫唯讀比對，另存可驗證差額。實庫驗證通過才切換。完整回歸及驗收記錄於 TEST.md。
