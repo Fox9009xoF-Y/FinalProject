@@ -2,3 +2,4 @@
 __pycache__/
 *.py[cod]
 /.webcorner-deps/
+/data/places.sqlite3

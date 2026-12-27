@@ -1,0 +1,2 @@
+data/places-archive/*.part binary
+data/place_stations.csv text eol=lf

@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,7 +23,7 @@ class Places(unittest.TestCase):
     def test_sources(self):
         rows = list(stations(self.csv, self.points, self.cities))
         write_db(self.db, rows, {})
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db:
             self.assertEqual(db.execute("select lon from places where kind='mrt'").fetchall(), [(121.5,)])
             self.assertEqual(db.execute("select count(*) from places where name='同名'").fetchone()[0],2)
             self.assertEqual(db.execute("select source_id,city from places where kind='youbike'").fetchone(),("a:01",None))
@@ -34,7 +35,7 @@ class Places(unittest.TestCase):
         a = osm_row("n",12,t,121.5,25,self.cities)
         b = osm_row("w",12,{"addr:street":"乙路","addr:housenumber":"2"},121.5,25,self.cities)
         write_db(self.db,[a,b],{})
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db:
             self.assertEqual(db.execute("select name,address from places where name_key='台大店'").fetchone(),
                              ("臺大店","臺北市中正區甲路1號2樓"))
             self.assertEqual(db.execute("select count(*) from places where address like '%乙路2號'").fetchone()[0],1)
