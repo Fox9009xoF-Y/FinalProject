@@ -307,7 +307,7 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
   - 首輪全臺暫存已停止，改為先組兩市行政界、逐筆判定與彙總。另核對門牌節點、裁切框外數量與 addr:full 去重，詳見 TEST.md。未進入建庫。
   - 重現主統計：Python 3.12 安裝 osmium==4.4.0 shapely==2.1.2 numpy==2.2.6 後執行 python -B place_audit.py。本機用 $env:PYTHONPATH='.webcorner-deps\place-audit;C:\workspace\trip-deps'。回歸依 TEST.md 的 unittest 與 node --test 指令。
 
-- [ ] 第二步，從同一份 PBF 和既有交通快照建立 data/places.sqlite3。先測行政界篩選、完整地址和結構欄位備援、台臺索引、ID 去重、同名異站、出口平均、失敗保留舊庫、分卷還原，再建庫、完整性核對與全套回歸。只推送 1227_Location_Search，不做 API 或介面。
+- [x] 第二步，從同一份 PBF 和既有交通快照建立 data/places.sqlite3。先測行政界篩選、完整地址和結構欄位備援、台臺索引、ID 去重、同名異站、出口平均、失敗保留舊庫、分卷還原，再建庫、完整性核對與全套回歸。只推送 1227_Location_Search，不做 API 或介面。
   - Windows 暫存目錄清理時出現 WinError 32。測試連線改用 closing 明確釋放檔案控制代碼，所有測試資料和斷言原樣保留。
 
 ### 第二步資料庫使用方式
@@ -320,4 +320,5 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - 捷運採各站出口平均座標。公車與 YouBike 由 2026-12-24 16:12:50 +08:00 本機雙北交通快照的 bus_stops、youbike 擷取種類、原始 ID、名稱、經緯度。未含即時庫存與到站倒數。city 依行政界判定，界外交通站保留且 city 為 NULL。經緯度按 lon、lat 排列。
 - name_key、address_key、street_key 為 SQLite 虛擬欄位，將臺換成台、移除半形空白、英文字母轉小寫。可用等值或前綴範圍查詢，尚無模糊比對或排序 API。例 `SELECT name,city,lon,lat FROM places WHERE name_key='台北車站';`。metadata 記錄來源檔雜湊及快照時間。
 - OSM 資料 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，OSM 衍生資料依 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。交通站點沿用專案原始雙北交通及臺北捷運開放資料。還原與重建都不會啟動網站。
-  - [ ] 補充檢查：完整地址含郵遞區號時，原文保留、索引可從市名開頭。非郵遞區號的路名數字須保留。
+  - [x] 補充檢查：完整地址含郵遞區號時，原文保留、索引可從市名開頭。非郵遞區號的路名數字須保留。
+  - address_key 另外略過台北市、新北市之前的數字與連字號。沿用首輪 PBF 實際擷取列，套用相同 write_db 重建並核對原始欄位。

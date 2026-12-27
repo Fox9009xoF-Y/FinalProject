@@ -120,7 +120,10 @@ def write_db(path, rows, metadata):
                   city TEXT, lon REAL NOT NULL CHECK(lon BETWEEN 119 AND 123),
                   lat REAL NOT NULL CHECK(lat BETWEEN 21 AND 26),
                   name_key TEXT AS (lower(replace(replace(name,'臺','台'),' ',''))),
-                  address_key TEXT AS (lower(replace(replace(address,'臺','台'),' ',''))),
+                  compact_address TEXT AS (lower(replace(replace(address,'臺','台'),' ',''))),
+                  address_key TEXT AS (
+                    CASE WHEN substr(ltrim(compact_address,'0123456789-'),1,3) IN ('台北市','新北市')
+                    THEN ltrim(compact_address,'0123456789-') ELSE compact_address END),
                   street_key TEXT AS (lower(replace(replace(street,'臺','台'),' ',''))),
                   CHECK(name<>'' OR address<>''), UNIQUE(kind,source_id)
                 );
