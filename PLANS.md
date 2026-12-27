@@ -370,3 +370,4 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 ### 6-2 雙北政府公開門牌
 - [ ] 雙市民政局 CSV 先測欄位與行政區、TWD97 轉 WGS84、里鄰郵遞區號與樓層去重、保留巷弄和附號、錯誤座標排除、地名式地址、既有店家地址與別名版本不變、分卷還原補入與重複升級拒絕、損毀保護、搜尋結果。
 - 先跑 python -B -m unittest discover -s tests -p "test_build_doors.py" -v。以原庫唯讀比對，另存可驗證差額。實庫驗證通過才切換。完整回歸及驗收記錄於 TEST.md。
+- 首輪差額抽查發現新北拆字、括號造字、附號位置不同與臺北戶政機關描述。先補測同一門牌不同記法、排除機關備註，避免把這些列當成新增。

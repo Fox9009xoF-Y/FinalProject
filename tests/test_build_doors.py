@@ -82,3 +82,14 @@ class DoorImport(unittest.TestCase):
         with self.assertRaises(ValueError):
             build(self.base, self.files, self.archive)
         self.assertNotIn("doors", json.loads((self.archive/"manifest.json").read_text()))
+
+    def test_special_spelling_and_annotation(self):
+        from build_doors import key
+        self.assertEqual(key("新北市瑞芳區[魚桀]魚坑路２號之１"), key("新北市瑞芳區𫙮魚坑路2之1號"))
+        self.assertEqual(key("新北市萬里區烏(塗)炭9號之2"), key("新北市萬里區烏塗炭9之2號"))
+        self.assertNotEqual(key("三民路9號"), key("三民路9號之2"))
+        with self.files[0].open("a", encoding="utf8", newline="") as f:
+            csv.writer(f).writerow(["63000","63000050","某里","001",
+                                    "臺北市中正區戶政事務所(羅斯福路一段","","","","8號)",306848,2772208])
+        self.build()
+        self.assertEqual(json.loads((self.archive/"manifest.json").read_text())["doors"]["count"],4)
