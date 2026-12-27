@@ -348,5 +348,6 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
   - 共用 backend/walk_policy.py，Valhalla 行人與輪椅路由排除 ferry 路段和端點吸附。行程畫線、捷運出口若仍含渡輪就捨棄，步行矩陣採相同避船選項。重新啟動原網站後重新查詢，無須重建圖資與資料庫。
 
 ### 行程地圖站點與轉乘銜接
-- [ ] 先以 node --test tests/metro_journey.test.mjs 驗證半徑 14、逐站名稱、原出口編號、站內換線與省略零距離步行。沒有路網線時不得自行跨區連線。
+- [x] 先以 node --test tests/metro_journey.test.mjs 驗證半徑 14、逐站名稱、原出口編號、站內換線與省略零距離步行。沒有路網線時不得自行跨區連線。
 - 前端以既有行程及捷運圖資繪製，保留搜尋及轉乘演算法。重跑 Node、Python、瀏覽器行程與 VERIFY.md。
+- [x] 行程地圖依同車續乘、上下車及出口 ID 繪點。以黃虛線標示站內示意連接，縮放結束重排站名。直接載入新版 app.js、style.css，無需重建資料庫。沿用 FastAPI 啟動流程，搜尋後切換、確認及清除路線。自動測試與實機限制詳見 TEST.md。

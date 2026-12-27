@@ -1141,7 +1141,68 @@ function bindPlaceInput(input, list, status, reference, edit, choose, selected) 
   return close;
 }
 
-function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
+// 只補站內與路網吸附點的示意線，不替缺失的步行或乘車路徑造線。
+function journeyStops(legs, start, end, layers = {}) {
+  const stops = new Map(), links = [];
+  const stations = layers.mrt_stations?.features ?? [];
+  const exits = layers.mrt_exits?.features ?? [];
+  const metro = leg => leg?.mode?.startsWith("捷運 ");
+  function dot(coordinates, radius, label = "", exit = false) {
+    if (!coordinates) return;
+    const key = coordinates.join(",");
+    const old = stops.get(key);
+    if (old) {
+      old.radius = Math.max(old.radius, radius);
+      if (!label || old.label) return;
+    }
+    stops.set(key, {coordinates, radius:old?.radius ?? radius, label, exit});
+  }
+  function link(a,b,limit=350) {
+    if (!a || !b) return;
+    const distance = trackSegmentLength(a,b);
+    if (distance > .01 && distance <= limit) links.push([a,b]);
+  }
+  function entrance(id, endpoint, station, pathPoint) {
+    const gate = id?.startsWith("mrt:")
+      ? exits.find(f => f.properties.id === id.slice(4))
+      : endpoint && exits.find(f => trackSegmentLength(endpoint,f.geometry.coordinates)<1);
+    if (!gate) return;
+    const p = gate.geometry.coordinates;
+    dot(p,14,gate.properties.exit_id,true);
+    link(station,p,600);
+    link(p,pathPoint,100);
+    return gate.properties.station;
+  }
+  dot(start,14);
+  dot(end,14);
+  legs.forEach((leg,i) => {
+    const prev = legs[i-1], next = legs[i+1];
+    const via = isViaStop(leg,next);
+    if (!metro(leg)) {
+      dot(leg.point,via ? 4 : 14);
+      if (leg.board && (!prev || !isViaStop(prev,leg))) dot(leg.board,14);
+      return;
+    }
+    const board = leg.board ?? prev?.point ?? start;
+    if (!prev || !isViaStop(prev,leg)) {
+      const name = entrance(prev?.destination_id, !prev && start, board, prev?.path.at(-1))
+        || stations.find(f => board && trackSegmentLength(f.geometry.coordinates,board)<1)?.properties.name
+        || prev?.name;
+      dot(board,14,name);
+      if (metro(prev)) link(prev.point,board);
+      else if (!prev?.destination_id) link(prev?.point,board,100);
+    }
+    dot(leg.point,via ? 6 : 14,leg.name);
+    if (leg.path.length >= 2) {
+      link(board,leg.path[0]);
+      link(leg.path.at(-1),leg.point);
+    }
+    if (!via) entrance(next?.origin_id, !next && end, leg.point, next?.path[0]);
+  });
+  return {stops:[...stops.values()],links};
+}
+
+function bindTrip(map, onSelect, vehicles = () => [], expandLayers, metroLayers = () => ({})) {
   const element = id => document.getElementById("trip-" + id);
   const picks = [element("start"), element("end")];
   const search = element("search"), clear = element("clear"), info = element("info");
@@ -1317,6 +1378,9 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
   map.addLayer({ ...line, id: "journey-border", paint: { "line-color": "#14112b", "line-width": 10 } });
   map.addLayer({ ...line, id: "journey-line", layout: { ...line.layout, "line-sort-key": priority },
     paint: { "line-color": ["get", "color"], "line-width": ["case", ["==", priority, 1], 6, 4] } });
+  map.addSource("journey-links", {type:"geojson",data:EMPTY});
+  map.addLayer({id:"journey-links", source:"journey-links", type:"line",
+    paint:{"line-color":"#ffcf58","line-width":4,"line-dasharray":[2,1]}});
   map.addLayer({ id: "journey-stops", source: "journey", type: "circle",
     filter: ["==", "$type", "Point"], paint: { "circle-color": ["case",["has","transfer"],"#ffe169","#fff"], "circle-radius": ["get", "radius"],
       "circle-stroke-color": "#341633", "circle-stroke-width": 2 } });
@@ -1344,6 +1408,7 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
     const opacity = mapFirst ? .55 : 1;
     map.setPaintProperty?.("trip-dim", "background-opacity", show && !mapFirst ? .42 : 0);
     map.setPaintProperty?.("journey-line", "line-opacity", opacity);
+    map.setPaintProperty?.("journey-links", "line-opacity", opacity);
     map.setPaintProperty?.("journey-border", "line-opacity", mapFirst ? .24 : 1);
     map.setPaintProperty?.("journey-stops", "circle-opacity", opacity);
     map.setPaintProperty?.("journey-stops", "circle-stroke-opacity", opacity);
@@ -1362,15 +1427,45 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
   }
   const minutes = r => pendingOffer ? duration(r.seconds) : Math.ceil(r.seconds / 60) + " 分";
   const code = i => String.fromCharCode(65 + i);
+  // 用畫面像素避開圓圈與已排好的標籤，縮放後再計算，不移動實際站點。
+  const captions = [], circles = [];
+  function positionCaptions() {
+    if (!map.project || !circles.some(stop=>stop.label)) return;
+    const {clientWidth,clientHeight} = map.getContainer();
+    const occupied = circles.map(({coordinates,radius}) =>
+      ({...map.project(coordinates),w:radius+2,h:radius+2}));
+    for (const {marker,coordinates,offset} of captions) {
+      const p = map.project(coordinates), el = marker.getElement();
+      const w = el.offsetWidth/2+2, h = el.offsetHeight/2+1;
+      const dy = offset + Math.sign(offset)*h;
+      const dx = w + Math.abs(offset);
+      const choices = [[0,dy],[0,-dy],[dx,0],[-dx,0]];
+      for (let row=0; row<=3; row++) {
+        const y = Math.abs(dy)+row*2*h;
+        for (const x of [0,w/2,-w/2,w,-w,dx,-dx]) choices.push([x,-y],[x,y]);
+      }
+      const best = choices.find(([a,b]) => {
+        const x = p.x+a, y = p.y+b;
+        return x>=w && x<=clientWidth-w && y>=h && y<=clientHeight-h &&
+          !occupied.some(r=>Math.abs(x-r.x)<w+r.w && Math.abs(y-r.y)<h+r.h);
+      }) ?? choices[0];
+      marker.setOffset(best);
+      occupied.push({x:p.x+best[0],y:p.y+best[1],w,h});
+    }
+  }
+  map.on?.("moveend", positionCaptions);
   function draw(fit = false) {
     markers.splice(0).forEach(m => m.remove());
+    captions.length = circles.length = 0;
     const features = [], bounds = [];
     shade(routes.length > 0);
     function dot(coordinates, radius) {
       features.push({ type: "Feature", geometry: { type: "Point", coordinates }, properties: {radius} });
       bounds.push(coordinates);
     }
-    [progressPoint ?? points[0], points[1]].filter(Boolean).forEach(p => dot(p, 7));
+    const origin = progressPoint ?? points[0];
+    const links = [];
+    if (!routes.length) [origin, points[1]].filter(Boolean).forEach(p => dot(p, 14));
     let alt = 1;
     routes.forEach((route, i) => {
       const selected = Number(i === active), color = colors[selected ? 0 : alt++];
@@ -1381,7 +1476,23 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
           trail.push(...leg.path);
           bounds.push(...leg.path);
         }
-        if (selected) dot(leg.point, 4);
+      }
+      if (selected) {
+        const overlay = journeyStops(route.legs,origin,points[1],metroLayers());
+        for (const pair of overlay.links) links.push({type:"Feature", properties:{},
+          geometry:{type:"LineString",coordinates:pair}});
+        for (const stop of overlay.stops) {
+          dot(stop.coordinates,stop.radius);
+          circles.push(stop);
+          if (!stop.label) continue;
+          const label = document.createElement("span");
+          label.className = "journey-label" + (stop.exit ? " journey-exit" : "");
+          label.textContent = stop.label;
+          const marker = new window.maplibregl.Marker({element:label})
+            .setLngLat(stop.coordinates).addTo(map);
+          markers.push(marker);
+          captions.unshift({marker,coordinates:stop.coordinates,offset:stop.exit ? 18 : -stop.radius-4});
+        }
       }
       const badge = document.createElement("button");
       badge.type = "button";
@@ -1394,19 +1505,22 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
       const marker = new window.maplibregl.Marker({element:badge, offset:[0, (i - 1) * 32]})
         .setLngLat(anchor).addTo(map);
       markers.push(marker);
+      captions.push({marker,coordinates:anchor,offset:i===0 ? -18 : 18});
     });
+    positionCaptions();
     if (!offer.hidden && pendingOffer) {
       routes[1].legs.forEach((leg,i)=>{
         if (i===pendingOffer.alight-1 || (i>=pendingOffer.alight && routes[1].legs[i+1]?.ride_id!=null &&
           routes[1].legs[i+1].ride_id!==leg.ride_id)) {
           features.push({type:"Feature",geometry:{type:"Point",coordinates:leg.point},
-            properties:{transfer:true,radius:i===pendingOffer.alight-1?10:8}});
+            properties:{transfer:true,radius:14}});
         }
       });
     }
     map.getSource("trip-history").setData({type:"FeatureCollection",features:[...history]});
+    map.getSource("journey-links").setData({type:"FeatureCollection",features:links});
     map.getSource("journey").setData({ type: "FeatureCollection", features });
-    for (const id of ["trip-dim", "trip-history", "journey-border", "journey-line", "journey-stops"]) map.moveLayer(id);
+    for (const id of ["trip-dim", "trip-history", "journey-border", "journey-line", "journey-links", "journey-stops"]) map.moveLayer(id);
     if (fit && bounds.length) {
       const box = new window.maplibregl.LngLatBounds();
       bounds.forEach(p => box.extend(p));
@@ -1732,6 +1846,7 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
     return true;
   };
   pick.cancel = () => { reset(); select(null); };
+  pick.refreshStations = () => { if (routes.length) draw(); };
   return pick;
 }
 
@@ -2137,7 +2252,6 @@ function startDashboard() {
         state.mapReady = true;
         ui["map-status"].textContent = "";
         paintMap();
-        loadMrtLayers(map);
         const pickTrip = bindTrip(map, () => {
           ui["map-status"].textContent = "";
         }, ride => {
@@ -2147,7 +2261,8 @@ function startDashboard() {
           }
           const elapsed = trainSnapshot.elapsed + (performance.now()-scheduleReceived)/1000;
           return trainPositions(trainSnapshot,elapsed).features.filter(f => f.properties.train_number);
-        }, expand);
+        }, expand, () => state.mrtLayers);
+        loadMrtLayers(map).then(pickTrip.refreshStations);
         map.on("click", event => {
           if (pickTrip(event)) return;
           clearSelectedBusRoute();
@@ -2209,7 +2324,7 @@ function startDashboard() {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { busInfoPanel, bindRoutePanel, bindLayerPanel, isViaStop, bindTrip, watchTrip, locateRide, fasterOption, bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures,
+  module.exports = { busInfoPanel, bindRoutePanel, bindLayerPanel, isViaStop, journeyStops, bindTrip, watchTrip, locateRide, fasterOption, bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures,
     bindPointLayers, bindMetroView, metroFitPadding, vehicleDetails, arrivalDetails, pointSourceData,
     addMapLayers, mapHits, updateMetroStationStyle, scheduleView, trainPositions, keepMissingTrains,
     prepareMetroTrainTracks, bindCrowdingEmbed, selectVehicleRoute, subscribeDashboard,
