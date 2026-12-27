@@ -322,3 +322,5 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - OSM 資料 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，OSM 衍生資料依 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。交通站點沿用專案原始雙北交通及臺北捷運開放資料。還原與重建都不會啟動網站。
   - [x] 補充檢查：完整地址含郵遞區號時，原文保留、索引可從市名開頭。非郵遞區號的路名數字須保留。
   - address_key 另外略過台北市、新北市之前的數字與連字號。沿用首輪 PBF 實際擷取列，套用相同 write_db 重建並核對原始欄位。
+
+- [ ] 第三步。GET /api/places/search，使用既有 SQLite 唯讀查詢。先測完整名稱、完整地址、名稱前綴、名稱包含、局部地址、台臺和空白、客戶端參考位置距離、雙北優先、同名異站、排序穩定、上限、錯誤處理及無庫不影響網站。回歸後跑實庫 HTTP、索引與還原驗證。只修改後端，不改前端或封裝庫。
