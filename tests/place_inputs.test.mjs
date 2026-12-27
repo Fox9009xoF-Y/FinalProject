@@ -148,14 +148,3 @@ test("相近名稱有提示，點選前不自動改寫輸入或套用座標",asy
   assert.equal(start.value,"台北車站");
   assert.deepEqual(layers.journey[0].geometry.coordinates,[121.5,25]);
 });
-
-test("以舊名搜尋時提示舊名並選入現名",async t=>{
-  const {start,btn,calls,run}=setup(t);
-  type(start,"舊園區");run();
-  calls[0].reply([{...row("乙園區",121.5),match:"alias",alias_origin:"old_name",matched_alias:"舊園區"}]);
-  await tick();
-  const item=btn("start-results").children[0];
-  assert.match(item.children[1].textContent,/舊名.*舊園區/);
-  item.onclick();
-  assert.equal(start.value,"乙園區");
-});

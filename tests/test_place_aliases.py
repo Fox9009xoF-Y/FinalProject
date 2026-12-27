@@ -26,7 +26,7 @@ class PlaceAliases(unittest.TestCase):
         self.tags = [
             ("n42", {"alt_name":"小甲; 老甲；小甲;甲商店", "short_name":"小甲",
                      "name:en":"Alpha Store", "brand":"好品牌"}),
-            ("w42", {"old_name":"舊園區", "name:en":"Alpha Park"}),
+            ("w42", {"loc_name":"乙花園", "name:en":"Alpha Park"}),
             ("r42", {"short_name":"丙樓"}),
             ("n5", {"brand":"好品牌"}), ("w999", {"name:en":"Outside"})]
         self.before = self.path.read_bytes()
@@ -41,7 +41,7 @@ class PlaceAliases(unittest.TestCase):
 
     def test_tags_identity_and_normalization(self):
         for q, expected in [("小甲","n42"), ("ＡＬＰＨＡ store","n42"),
-                            ("旧园区","w42"), ("丙樓","r42")]:
+                            ("乙花园","w42"), ("丙樓","r42")]:
             found = self.query(q)
             self.assertEqual([(r["source_id"],r["match"]) for r in found], [(expected,"alias")])
         self.assertEqual(self.query("Outside"), [])
@@ -75,12 +75,15 @@ class PlaceAliases(unittest.TestCase):
         side.unlink()
         self.assertEqual(self.query("北車")[0]["name"], "台北車站")
 
-    def test_old_name_warning_and_invalid_fragments(self):
-        build(self.path, [("n42", {"old_name":"某店", "name:en":"(Bad Fragment"}),
+    def test_reject_historical_names_and_invalid_fragments(self):
+        build(self.path, [("n42", {"old_name":"某店;舊店鋪", "name:en":"(Bad Fragment",
+                                    "old_name:zh":"以前商號","old_name:en":"Former Store",
+                                    "old_name:1990-2000":"往日店面"}),
                           ("w42", {"alt_name":"某店"})])
         found = self.query("某店", lon=121.5, lat=25)
-        self.assertEqual([r["source_id"] for r in found], ["w42","n42"])
-        self.assertEqual(found[1]["alias_origin"], "old_name")
-        self.assertEqual(found[1]["matched_alias"], "某店")
-        self.assertEqual(found[1]["name"], "甲商店")
+        self.assertEqual([r["source_id"] for r in found], ["w42"])
+        for q in ("舊店鋪", "以前商號", "Former Store", "往日店面"):
+            self.assertEqual(self.query(q), [])
+        with closing(sqlite3.connect(alias_path(self.path))) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM place_aliases WHERE origin GLOB 'old_name*'").fetchone()[0], 0)
         self.assertEqual(self.query("(Bad Fragment"), [])

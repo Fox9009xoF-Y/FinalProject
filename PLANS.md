@@ -363,4 +363,4 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 ### 雙北地點別名擴充
 - [ ] 先測 PBF 同號異類物件、分號別名、舊名與英文名、品牌多分店、站點及學校簡稱、去重、精確及前綴搜尋、距離與上限、重建及缺庫或版本不合回退。執行 python -B -m unittest discover -s tests -p "test_place_aliases.py" -v。
 - 原庫唯讀，按同版 PBF 及雙北地點 ID 建立獨立 SQLite 表，驗證統計、API、瀏覽器與完整回歸。
-- 實庫抽查發現 old_name 可能是前一家店名，另有未配對的括號。補測舊名來源、原名呈現、同詞現名優先與括號不完整排除。
+- 使用者明確排除舊名。以排除 old_name、各語言與年代版本的測試取代本輪舊名展示案例。保留同詞現名、在地稱呼與括號不完整排除測試。
