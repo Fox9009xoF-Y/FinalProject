@@ -333,3 +333,5 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - q 為 1–100 字，拒絕全空白，limit 預設 8，可用 1–20。lon、lat 可同時省略。參數無效回 422，無資料回 200 及空 results，無法開庫回 503。唯讀連線在 FastAPI 同步路由執行，結束即關閉。
 - 排序依 name_exact、address_exact、station（捷運站名加站）、name_prefix、name_contains、address_partial。門牌以街路索引縮小範圍，核對指定的行政區與門牌，容許省略里鄰。每一等級內依參考點球面直線距離、雙北內優先、短顯示名稱與資料列序。沒有參考點時 distance_m 為 null。地址局部匹配每個索引範圍最多 512 筆，若截斷則 partial_window_limited 為 true，未保證廣域查詢涵蓋所有附近門牌。
 - results 的 id 由類別和原始 source_id 組合，保留同名不同站。kind、category 為分類代碼、中文標籤，name 無名稱時顯示地址，另回傳 city、address、lon、lat、distance_m 和 match。跨來源同一建物可有多筆。API 不加入前端或動態轉乘功能。
+
+- [ ] 第四步。將起終點改為可輸入的搜尋框，接 GET /api/places/search，保留地圖選點。先測中文組字、300 ms 防抖、參考座標、過期請求、鍵盤與點選、清除、舊座標失效、錯誤與查無結果，再驗證實庫與瀏覽器桌面和窄螢幕。沿用原路線按鍵與地圖，不修改後端。
