@@ -42,6 +42,14 @@ python .\launch_website.py
 
 若要重建補充檔，另備原始未升級地點庫，執行 `python -m pip install pyproj==3.7.2`，下載兩市原始 CSV 後執行 `python build_doors.py taipei.csv new_taipei.csv --base 原始地點庫.sqlite3`。指令會寫入 `data/places-archive/doors.json.gz` 並更新分卷清單。各版 CSV 的 SHA-256 與計數記錄於 `manifest.json`，來源更新後數量可能改變。
 
+### 搜尋排序與分店
+
+在起終點輸入「信義區星巴克」或「星巴克信義區」即可查該區的店家。也可以輸入「星巴克許昌」，從選單確認分店名稱。排序會考慮文字吻合程度、地點類型和直線距離。起點以地圖中心為參考，終點優先參考已選起點。查詢 API 仍為 `GET /api/places/search`，結果保留原始 `name`，另提供 `district` 和 `branch`，未知時為 `null`。
+
+同名、同區、同門牌且相距 40 公尺內的結果會合併。不同分店名、樓層、門牌與站牌 ID 會保留。沒有完整門牌時，合併要求座標一致。沒有分店標籤的店家會顯示地址，沒有地址時顯示行政區與座標。
+
+隨附的 `data/places.details.sqlite3` 取自同版 [OpenStreetMap](https://www.openstreetmap.org/copyright) 行政區界線及門市標籤（© OpenStreetMap contributors，ODbL 1.0）。原地點庫不必重建。缺檔或版本不符時，仍能依既有地址判斷行政區。若需重建補充表，在原 PBF 建庫環境安裝 `pyproj==3.7.2`，執行 `python build_place_details.py`。
+
 ### 地點別名
 
 輸入 `Taipei Fine Arts Museum` 可找到臺北市立美術館。別名支援完整比對與兩字以上的前綴比對，選取時使用地點庫的原名與座標。資料來自 [OpenStreetMap 貢獻者](https://www.openstreetmap.org/copyright)（ODbL 1.0）與既有站點，排除 `old_name` 與其變體。

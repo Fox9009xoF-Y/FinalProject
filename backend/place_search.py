@@ -1,6 +1,6 @@
 """唯讀查詢第二步建立的地點資料庫。"""
 from contextlib import closing
-from math import asin, cos, radians, sin, sqrt
+from math import asin, cos, log1p, radians, sin, sqrt
 from pathlib import Path
 import re
 import sqlite3
@@ -97,7 +97,20 @@ def attach_aliases(db, path):
         return False
 
 
-def tiers(db, original, seen, aliases=False):
+def attach_details(db, path):
+    side = Path(path).with_suffix(".details.sqlite3")
+    if not side.is_file():
+        return False
+    try:
+        db.execute("ATTACH DATABASE ? AS info", (side.resolve().as_uri()+"?mode=ro",))
+        db.execute("SELECT place_id,place_kind,place_source,district,branch,branch_key FROM info.details LIMIT 0")
+        return (dict(db.execute("SELECT * FROM main.metadata")) ==
+                dict(db.execute("SELECT * FROM info.metadata")))
+    except sqlite3.Error:
+        return False
+
+
+def tiers(db, original, aliases, details, names_only=False):
     # 所有欄位與條件都由程式指定，查詢文字一律使用參數。
     def rows(where, *values):
         return db.execute(f"SELECT {FIELDS} FROM places WHERE {where}", values)
@@ -129,8 +142,16 @@ def tiers(db, original, seen, aliases=False):
 
     address = address_variant(key)
     address_keys = list(dict.fromkeys([*keys, address]))
-    exact, unit_matches = address_matches(rows, address_keys, address)
-    yield "address_exact", exact
+    if not names_only:
+        exact, unit_matches = address_matches(rows, address_keys, address)
+        yield "address_exact", exact
+    if details:
+        for value in keys:
+            yield "name_exact", [db.execute(f"""SELECT {FIELDS} FROM info.details CROSS JOIN main.places
+                WHERE branch_key=? AND id=place_id AND kind=place_kind AND source_id=place_source""",(value,))]
+            yield "name_prefix", [db.execute(f"""SELECT {FIELDS} FROM info.details CROSS JOIN main.places
+                WHERE branch_key>? AND branch_key<? AND id=place_id AND kind=place_kind
+                AND source_id=place_source""",(value,value+chr(0x10ffff)))]
 
     station = key.removeprefix("捷運")
     if station != key or station.endswith("站"):
@@ -148,20 +169,18 @@ def tiers(db, original, seen, aliases=False):
     yield "name_prefix", [rows("name_key>? AND name_key<?", value, value+chr(0x10ffff))
                           for value in keys]
     if aliases:
-        yield "alias", [by_alias(value, True) for value in keys if len(value) >= 2]
+        yield "alias_prefix", [by_alias(value, True) for value in keys if len(value) >= 2]
     # 略過數百萬個空名稱，僅在有名的索引項中做包含比對。
     yield "name_contains", [rows("name_key>'' AND instr(name_key,?)>1", value) for value in keys]
 
+    if names_only:
+        return
     parts = []
     for value in address_keys:
         parts.extend([prefix("address_key", value), prefix("street_key", value)])
         if not value.startswith(("台北市","新北市")):
             parts.extend(prefix("address_key", city+value) for city in ("台北市","新北市"))
     yield "address_partial", parts + unit_matches
-
-    if not seen:
-        for names in fuzzy_names(db, key):
-            yield "fuzzy", (rows("name_key=?", name) for name in names)
 
 
 def address_matches(rows, keys, key):
@@ -187,34 +206,139 @@ def address_matches(rows, keys, key):
     return exact, unit_matches
 
 
+# 名稱分數與距離折減共用尺度。近距離的差別較明顯，遠距離最多扣 48 分。
+MATCH_POINTS = {"name_exact":100, "address_exact":100, "station":104,
+                "alias":88, "name_prefix":77, "alias_prefix":68,
+                "name_contains":54, "address_partial":45, "fuzzy":35, "fuzzy_prefix":15}
+TYPE_POINTS = {"mrt":10, "shop":7, "landmark":6, "bus":1, "youbike":1, "address":0}
+AREA = re.compile(r"^(台北市|新北市)?([\u3400-\u9fff]{2}區)")
+
+
+def area_query(key):
+    # 保留完整文字比對，例如「台北市立動物園」，另取區名以外的店名查詢。
+    match = AREA.match(key)
+    if match:
+        return *match.groups(), key[match.end():]
+    if len(key)>3 and key.endswith("區") and AREA.fullmatch(key[-3:]):
+        return None, key[-3:], key[:-3]
+    if key.startswith(("台北市","新北市")) and not key.startswith("台北市立"):
+        return key[:3], None, key[3:]
+    return None, None, key
+
+
+def details_for(db, ids):
+    data = {}
+    for start in range(0,len(ids),500):
+        batch = ids[start:start+500]
+        params = ",".join("?" for _ in batch)
+        for ident,kind,source,district,branch in db.execute(
+                f"SELECT place_id,place_kind,place_source,district,branch FROM info.details WHERE place_id IN ({params})",
+                batch):
+            data[ident,kind,source] = district, branch
+    return data
+
+
+def rank(row, match, distance, branch, key):
+    kind = row["kind"]
+    score = MATCH_POINTS[match]
+    if match == "address_exact" and kind == "address":
+        score += 12
+    elif not match.startswith("address"):
+        score += TYPE_POINTS[kind]
+    if match in ("name_prefix","name_contains"):
+        score += 5 * len(key)/max(len(key),len(normalize(row["name"])))
+    if row["city"] is None:
+        score -= 3
+    if branch:
+        score += 1
+    if distance is not None:
+        # 「台大」這類完整簡稱不要被附近只符合前綴的站點擠掉。
+        cap = 15 if match == "alias" and ALIASES.get(key) == normalize(row["name"]) else 48
+        score -= min(cap, 12*log1p(distance/250))
+    return (-score, distance or 0, len(row["name"] or row["address"]), row["id"])
+
+
+def duplicate_key(row, district):
+    # 不把不同方向站牌、轉乘設施或不同樓層合成一筆。
+    if row["kind"] in ("mrt","bus","youbike"):
+        return ("stop",row["id"])
+    address = normalize(row["address"])
+    address = re.sub(r"^(?:台北市|新北市)?(?:..區)?(?:.{1,6}里\d+鄰)?", "", address)
+    if "號" not in address:
+        # 無門牌時只接受同座標，避免誤合併同一商場附近的分店。
+        address = (address,row["lon"],row["lat"])
+    return (normalize(row["city"] or ""),district,normalize(row["name"]),address)
+
+
 def search(path, key, limit, lon, lat):
     results = []
-    seen = set()
     truncated = False
+    converted = traditional(key)
+    city, district, term = area_query(converted)
     with closing(sqlite3.connect(Path(path).resolve().as_uri()+"?mode=ro", uri=True,
                                  timeout=1)) as db:
         db.row_factory = sqlite3.Row
-        for match, cursors in tiers(db, key, seen, attach_aliases(db, path)):
-            candidates = []
-            for cursor in cursors:
-                for i, row in enumerate(cursor):
-                    if match == "address_partial" and i == ADDRESS_WINDOW:
-                        truncated = True
-                        break
-                    if row["id"] in seen:
-                        continue
-                    seen.add(row["id"])
-                    distance = None if lon is None else metres(lon,lat,row["lon"],row["lat"])
-                    name = row["name"] or row["address"]
-                    order = (distance or 0, row["city"] is None, len(name), row["id"])
-                    candidates.append((order, row, name, distance))
-            for _, row, name, distance in sorted(candidates)[:limit-len(results)]:
-                kind = row["kind"]
-                results.append(dict(id=f"{kind}:{row['source_id']}", kind=kind,
-                                    category=LABELS[kind], source_id=row["source_id"],
-                                    name=name, address=row["address"], city=row["city"],
-                                    lon=row["lon"], lat=row["lat"], match=match,
-                                    distance_m=None if distance is None else round(distance)))
+        aliases = attach_aliases(db, path)
+        details = attach_details(db, path)
+        candidates = {}
+
+        def collect(groups, scoped=False):
+            nonlocal truncated
+            for match, cursors in groups:
+                for cursor in cursors:
+                    for i, row in enumerate(cursor):
+                        if match == "address_partial" and i == ADDRESS_WINDOW:
+                            truncated = True
+                            break
+                        ident = row["id"]
+                        old = candidates.get(ident)
+                        if old is None or MATCH_POINTS[match] > MATCH_POINTS[old[1]]:
+                            candidates[ident] = row, match, scoped
+
+        collect(tiers(db,key,aliases,details))
+        scoped = bool(term and term != converted and not re.search(r"\d+號|[路街巷弄段號樓]\d*$",term))
+        if scoped:
+            collect(tiers(db,term,aliases,details,names_only=True),True)
+        if not candidates:
+            for match, names in zip(("fuzzy","fuzzy_prefix"), fuzzy_names(db,term if scoped else converted)):
+                collect([(match, (db.execute(f"SELECT {FIELDS} FROM places WHERE name_key=?", (name,))
+                                  for name in names))], scoped)
+
+        info = details_for(db,list(candidates)) if details else {}
+        ordered = []
+        labelled = {}
+        for row, match, stripped in candidates.values():
+            area, branch = info.get((row["id"],row["kind"],row["source_id"]), ("",""))
+            located = AREA.match(normalize(row["address"]))
+            if located:
+                area = located[2]
+            if stripped and ((district and area != district) or (city and normalize(row["city"] or "") != city)):
+                continue
+            distance = None if lon is None else metres(lon,lat,row["lon"],row["lat"])
+            order = rank(row,match,distance,branch,term or key)
+            identity = duplicate_key(row,area)
+            if branch:
+                labelled.setdefault(identity,[]).append(row)
+            ordered.append((order,row,match,distance,area,branch,identity))
+
+        selected = {}
+        for _,row,match,distance,area,branch,identity in sorted(ordered):
+            # 先保留有店名的紀錄，避免無標籤者把兩間分店合併。
+            group = selected.setdefault((identity,normalize(branch)),[])
+            nearby = group if branch else group + labelled.get(identity,[])
+            if any(metres(row["lon"],row["lat"],other["lon"],other["lat"]) <= 40
+                   for other in nearby):
+                continue
+            kind = row["kind"]
+            result = dict(id=f"{kind}:{row['source_id']}", kind=kind,
+                          category=LABELS[kind], source_id=row["source_id"],
+                          name=row["name"] or row["address"], address=row["address"], city=row["city"],
+                          district=area or None, branch=branch or None,
+                          lon=row["lon"], lat=row["lat"], match=match.removesuffix("_prefix")
+                          if match in ("alias_prefix","fuzzy_prefix") else match,
+                          distance_m=None if distance is None else round(distance))
+            group.append(result)
+            results.append(result)
             if len(results) == limit:
                 break
     return {"results":results, "partial_window_limited":truncated}
@@ -227,7 +351,7 @@ def register_place_search(app: FastAPI, path: Path):
                lon: float | None = Query(None, ge=-180, le=180),
                lat: float | None = Query(None, ge=-90, le=90)):
         """支援繁簡、全半形及常用別名。無結果時，純文字名稱可容許一字差異。
-        經緯度可一起省略。提供時，同級依直線距離排序。部分地址每個索引範圍最多取 512 筆。"""
+        經緯度可一起省略。依文字、行政區、類別及距離排序，回傳 district 和 branch。部分地址每個索引範圍最多取 512 筆。"""
         key = normalize(q)
         if not key or "\x00" in key:
             raise HTTPException(422, "請輸入有效的地點名稱或地址")

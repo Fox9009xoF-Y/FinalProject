@@ -1048,6 +1048,19 @@ async function progressiveTrip(path, query, signal, receive) {
   }
 }
 
+function placeTitle(place) {
+  return place.branch ? place.name + " · " + place.branch : place.name;
+}
+
+function placeDetail(place) {
+  if (place.address) return place.address === place.name ? "" : place.address;
+  const area = [place.city, place.district].filter(Boolean).join("");
+  if (place.kind === "shop" && !place.branch) {
+    return [area, place.lon.toFixed(5) + ", " + place.lat.toFixed(5)].filter(Boolean).join(" · ");
+  }
+  return area;
+}
+
 function bindPlaceInput(input, list, status, reference, edit, choose, selected) {
   let timer, pending, composing = false, options = [], active = -1;
   function close() {
@@ -1077,10 +1090,10 @@ function bindPlaceInput(input, list, status, reference, edit, choose, selected) 
       item.setAttribute("role", "option");
       item.setAttribute("aria-selected", "false");
       const title = document.createElement("strong");
-      title.textContent = place.name;
+      title.textContent = placeTitle(place);
       const meta = document.createElement("small");
       const distance = place.distance_m;
-      const detail = place.address && place.address !== place.name ? place.address : place.city;
+      const detail = placeDetail(place);
       const range = distance == null ? "" : distance < 1000 ? distance + " 公尺" :
         (distance / 1000).toFixed(1) + " 公里";
       const hint = place.match === "fuzzy" ? "相近名稱" : "";
@@ -1540,17 +1553,17 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers, metroLayers 
   function showEndpoints() {
     points.forEach((point, i) => {
       const place = choices[i];
-      const address = place?.address || "";
-      addresses[i].textContent = address === place?.name ? "" : address;
+      const address = place ? placeDetail(place) : "";
+      addresses[i].textContent = address;
       if (!point) return;
-      fields[i].value = place ? place.name : point.map(n => n.toFixed(5)).join(", ");
+      fields[i].value = place ? placeTitle(place) : point.map(n => n.toFixed(5)).join(", ");
       fields[i].title = address || fields[i].value;
     });
   }
   // 「目的地」只在顯示時替換。原路段名稱仍供方案比對及後端重新推薦。
   function displayRoute(route) {
     const last = route.legs.at(-1);
-    const name = choices[1]?.name;
+    const name = choices[1] && placeTitle(choices[1]);
     if (!name || last?.mode !== "步行" || !["目的地", "終點"].includes(last.name)) return route;
     return {...route, legs:[...route.legs.slice(0,-1), {...last, name}]};
   }
@@ -1826,7 +1839,7 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers, metroLayers 
     reset(tail.length ? "advance" : "finish");
     select(null);
     if (!tail.length) {
-      info.textContent = choices[1]?.name ? "已抵達「" + choices[1].name + "」。" : "已抵達目的地。";
+      info.textContent = choices[1]?.name ? "已抵達「" + placeTitle(choices[1]) + "」。" : "已抵達目的地。";
       search.disabled = true;
       return;
     }

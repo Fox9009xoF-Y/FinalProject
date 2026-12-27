@@ -376,6 +376,8 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - [x] 原始四卷與 metadata 保持不變。先還原至暫存檔檢查，再由 places_archive.upgrade 在副本套用補充檔，通過校驗後替換原庫。原始庫在本機 .webcorner-deps/doors62/places.before-6-2.sqlite3 備份。乾淨下載執行 python places_archive.py，原版執行 python places_archive.py --upgrade，已有新版不必再跑。測試詳見 TEST.md。
 
 ### 6-3 搜尋排序、重複資料與同名分店
-- [ ] 先測名稱、距離、地點類型、行政區前後綴與跨區防護，合併同名同址的鄰近重複資料後才截取上限。不同門牌、樓層、站牌 ID、分店及距離明顯不同者保留。
-- [ ] 用同版 PBF 取得行政區及分店資料，測試缺表與版本不符回退、搜尋分店、候選與選取後的位置辨識。先跑 test_place_ranking.py 與 place_inputs.test.mjs，再跑實庫、瀏覽器與完整回歸。
+- [x] 先測名稱、距離、地點類型、行政區前後綴與跨區防護，合併同名同址的鄰近重複資料後才截取上限。不同門牌、樓層、站牌 ID、分店及距離明顯不同者保留。
+- [x] 用同版 PBF 取得行政區及分店資料，測試缺表與版本不符回退、搜尋分店、候選與選取後的位置辨識。先跑 test_place_ranking.py 與 place_inputs.test.mjs，再跑實庫、瀏覽器與完整回歸。
 - 實庫回歸發現查「台大」時近處的名稱前綴會擠掉完整別名。補測常用完整簡稱的距離折減、含「路」字的分店，以及同址未標分店的資料不得吃掉兩個有明確分店名的候選。
+- [x] 使用既有建庫套件與 pyproj 3.7.2，執行 python build_place_details.py。核對 PBF 雜湊，使用雙北市界排除其他縣市同名區，空間配對 41 區及店家 branch 標籤。核對版本、地點 ID、類別及來源，補充檔缺少時保留原搜尋。
+- [x] 先彙整各類匹配，行政區前後綴查詢比對市區。按文字、類別與距離排序，完整簡稱限制距離折減。依同區、同名與同址等證據合併後截取上限。保留分店資訊至路線步驟，使用原座標。重啟 FastAPI 並重新整理前端即可。完整驗證見 TEST.md。
