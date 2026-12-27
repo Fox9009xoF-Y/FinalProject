@@ -217,3 +217,49 @@ dd { margin: 0; }
   .bike-legend { grid-template-columns: 1fr; }
   #mrt-status { overflow-wrap: anywhere; }
 }
+
+.place-field { grid-column: 1 / -1; min-width: 0; position: relative; }
+.trip-picks .place-field label { display: flex; align-items: center; gap: .4rem; margin-bottom: .25rem; }
+.place-field label::before { content: ""; width: .55rem; height: .55rem; border-radius: 50%; background: var(--accent); }
+.place-field label[for="trip-end-value"]::before { background: #ff93cf; }
+.place-field input { height: 2.55rem; text-overflow: ellipsis; }
+.place-field input:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+.place-field input::placeholder { color: var(--muted); }
+.place-status:not(:empty) { position: absolute; top: 0; right: 0; font-size: .83rem; color: var(--muted); }
+.place-results {
+  position: absolute; z-index: 5; top: calc(100% + .25rem); left: 0; right: 0;
+  max-height: min(19rem, 42dvh); overflow-y: auto; overscroll-behavior: contain;
+  background: var(--panel); border: 1px solid var(--stroke); border-radius: .55rem;
+  box-shadow: 0 8px 24px #0007; scrollbar-width: thin;
+}
+.place-results [role="option"] { display: grid; gap: .15rem; padding: .6rem .75rem; cursor: pointer;
+  overflow-wrap: anywhere; border-left: 3px solid transparent; }
+.place-results [role="option"] + [role="option"] { border-top: 1px solid var(--stroke); }
+.place-results [role="option"]:hover, .place-results [aria-selected="true"] {
+  border-left-color: var(--accent); background: #25443f;
+}
+.place-results strong { font-size: .94rem; }
+.place-results small { color: #bfd0d7; font-size: .81rem; }
+@media (max-width: 730px) {
+  .place-field input { font-size: 16px; }
+  .place-results { max-height: min(12rem, 23dvh); }
+}
+.place-address:not(:empty) {
+  margin: .28rem .15rem .35rem;
+  font-size: .83rem;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+#map .journey-label {
+  pointer-events: none;
+  white-space: nowrap;
+  background: #142337;
+  color: white;
+  font: 600 13px/1.4 system-ui, sans-serif;
+  border: 1px solid #fff9;
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+#map .journey-exit { background: #ffdc78; color: #192336; }

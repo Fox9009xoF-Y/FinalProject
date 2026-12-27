@@ -2,3 +2,7 @@
 __pycache__/
 *.py[cod]
 /.webcorner-deps/
+/data/places.sqlite3
+/data/walking_times_1200m.sqlite3
+/data/walking_times_1200m.before-1227.sqlite3
+/data/walking_extended.sqlite3

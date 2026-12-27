@@ -111,6 +111,19 @@ foreach ($name in 'bus_to_bike_pairs.json', 'bike_to_mrt_pairs.json') {
 
 `build_walking_matrix.py` 使用 Valhalla 的 `/sources_to_targets` 步行矩陣服務，以 `pedestrian` 成本計算；全配對模式每 20 個來源與 20 個目的地分批送出。所有公車站、YouBike 站與捷運出口都放進同一組點位，矩陣包含同類站點配對、跨類別配對、自己到自己的配對，以及 A→B 和 B→A 各自的秒數。捷運 CSV 的每一個出口都是獨立節點。矩陣時間以整數或小數秒儲存；Valhalla 回傳無路徑時存為 SQL `NULL`。
 
+### 使用已擴充的步行矩陣
+
+步行站點範圍依西、南、東、北為 `121.38,24.95,121.65,25.25`。固定直線半徑 1,200 公尺。沿用涵蓋此範圍的本機 Valhalla，與第 1 節原始自行車裁切框不同。不要用較小的框重建現有路網。
+
+- 新下載此分支時，在根目錄執行 `python extend_walking_matrix.py --restore`，即可從 data/walking-archive 還原完整 SQLite，含原始配對，不需呼叫 Valhalla。程式核對分卷與整庫 SHA-256，拒絕覆蓋現有檔案。
+- 若已有舊庫，請用 `python extend_walking_matrix.py --restore --output data/walking_extended.sqlite3` 另存。停止網站後備份舊庫，再將驗證完成的新庫換到 `data/walking_times_1200m.sqlite3`，重新啟動網站即可。現有專案本機已完成切換。
+- 需要從舊庫增量重現時，準備與原庫相符的 data/bus-stations.csv、data/matrix-bike.csv、data/mrt_exits.csv 和完整本機路網，再執行 `python extend_walking_matrix.py --source data/walking_times_1200m.before-1227.sqlite3 --output data/walking_extended.sqlite3 --workers 4`。此途徑需要原建庫快照，分卷還原無此需求。
+- 先核對舊站 ID、座標與簽章，再保留原站點順序追加新站。已存在的有向配對包含 NULL 都不重送；未知起訖點的首末段仍可能即時查路網。中斷時用同一指令續算，僅續寫來源雜湊及輸入簽章相符的未完成副本。驗證配對總數、外鍵及資料庫結構後更新批次進度，才標為完成。
+
+### 從零建置
+
+以下指令只適用於獨立的新資料庫，不能接續前述增量副本。請另外選擇尚未使用的輸出路徑。
+
 準備好三份標準化 CSV 並啟動本機 Valhalla 後，在專案根目錄執行：
 
 ```powershell
@@ -121,7 +134,7 @@ if ($LASTEXITCODE -ne 0) { throw '雙北站點更新失敗，請勿使用舊資�
 if ($LASTEXITCODE -ne 0) { throw '步行時間矩陣建置失敗' }
 ```
 
-請先備妥公車站位 data/bus-stations.csv。雙北站點使用網站的臺北 JSON、新北分頁及營運商備援，沿用網站 ID。任何城市在範圍內無站點就停止。建置完成後，先備份舊資料庫，再將新檔放到後端預設位置 data/walking_times.sqlite3。建置器會建立 `data/walking_times_1200m.sqlite3`，逐批寫入且能從已完成的批次續跑；輸入站點或批次大小改變時，請改用新的輸出檔。指定 --radius 1200 時，每批一個來源、最多 20 個目標，僅計算直線距離不超過 1,200 公尺的有向配對，保留自身；實際步行距離可更長。半徑改變須換新檔。省略 --radius 時所有有向配對數為 N²，批次呼叫數約為 `ceil(N/20)²`，站點多時會需要較長建置時間及較大的 SQLite 檔。只有全部批次完成後，後端才會標記矩陣可查詢。無路徑結果是 200 且 `status=unreachable`；查無站點配對是 404；矩陣不存在或尚未完成是 503。
+請先備妥公車站位 data/bus-stations.csv。雙北站點使用網站的臺北 JSON、新北分頁及營運商備援，沿用網站 ID。任何城市在範圍內無站點就停止。網站預設使用 data/walking_times_1200m.sqlite3，請先備份舊檔。建置器會建立 `data/walking_times_1200m.sqlite3`，逐批寫入且能從已完成的批次續跑；輸入站點或批次大小改變時，請改用新的輸出檔。指定 --radius 1200 時，每批一個來源、最多 20 個目標，僅計算直線距離不超過 1,200 公尺的有向配對，保留自身；實際步行距離可更長。半徑改變須換新檔。省略 --radius 時所有有向配對數為 N²，批次呼叫數約為 `ceil(N/20)²`，站點多時會需要較長建置時間及較大的 SQLite 檔。只有全部批次完成後，後端才會標記矩陣可查詢。無路徑結果是 200 且 `status=unreachable`；查無站點配對是 404；矩陣不存在或尚未完成是 503。
 
 後端啟動後可用下列查詢取得單組步行秒數；ID 需帶類別前綴，例如 `bus:001`、`bike:taipei:001` 或 `mrt:古亭:1`：
 

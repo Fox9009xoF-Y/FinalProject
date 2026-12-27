@@ -27,6 +27,7 @@ from .mrt_openfun import (
     circular_station_codes, transfer_arrival,
 )
 from .journey import plan_journey
+from .place_search import register_place_search
 from .routing_engine import ARRIVAL_GPS_MAX_AGE, POLL_INTERVAL_SECONDS, TrafficHistory, advise, collection
 from import_mrt_timetable import station_sequences
 from .trip import choices, services
@@ -181,7 +182,8 @@ class LiveCache:
 
 
 def create_app(*, collector=None, clock=None, corridors=None, patterns=None, candidates=None,
-               replay_snapshots=None, offline=False, arrival_collector=None, walking_matrix_path=None):
+               replay_snapshots=None, offline=False, arrival_collector=None, walking_matrix_path=None,
+               places_path=None):
     corridors = local_json("corridors.geojson")["features"] if corridors is None else corridors
     patterns = local_json("service_patterns.json")["patterns"] if patterns is None else patterns
     candidates = local_json("bailout_candidates.json")["candidates"] if candidates is None else candidates
@@ -379,6 +381,7 @@ def create_app(*, collector=None, clock=None, corridors=None, patterns=None, can
                     await task
 
     app = FastAPI(title="雙北轉乘服務網站", lifespan=lifespan)
+    register_place_search(app, places_path or ROOT / "data" / "places.sqlite3")
     jobs = TripJobs(app)
     app.state.refresh_once = refresh_once
     app.state.interval_seconds = POLL_INTERVAL_SECONDS

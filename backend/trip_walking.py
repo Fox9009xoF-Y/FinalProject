@@ -12,14 +12,15 @@ import time
 from . import routing_startup
 from mrt_module import load_exits
 from .trip import metres, walk, TRANSFER_RADIUS_M
-from .walking_matrix import BOUNDS, Point, ValhallaPedestrianMatrix, WalkingMatrixNotReadyError, chunks
+from .walking_matrix import LEGACY_BOUNDS, Point, ValhallaPedestrianMatrix, WalkingMatrixNotReadyError, chunks
 
 DESTINATION_RADII_M = (TRANSFER_RADIUS_M, 2000, 3000)
 
 
 @lru_cache(maxsize=1)
 def outside_exits():
-    west, south, east, north = BOUNDS
+    # 舊版矩陣仍需即時補查，已建庫的出口會依 ID 跳過。
+    west, south, east, north = LEGACY_BOUNDS
     stations = load_exits(Path(__file__).resolve().parents[1] / "data" / "mrt_exits.csv")
     result = defaultdict(list)
     for name, exits in stations.items():

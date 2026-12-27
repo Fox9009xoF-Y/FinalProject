@@ -1048,12 +1048,168 @@ async function progressiveTrip(path, query, signal, receive) {
   }
 }
 
-function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
+function bindPlaceInput(input, list, status, reference, edit, choose, selected) {
+  let timer, pending, composing = false, options = [], active = -1;
+  function close() {
+    clearTimeout(timer);
+    pending?.abort();
+    pending = null;
+    active = -1;
+    options = [];
+    list.hidden = true;
+    list.replaceChildren();
+    status.textContent = "";
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  }
+  function accept(i) {
+    const place = options[i];
+    if (!place) return;
+    close();
+    choose(place);
+  }
+  function render(results) {
+    options = results;
+    status.textContent = results.length ? "" : "查無地點，請換關鍵字或地圖選點";
+    results.forEach((place, i) => {
+      const item = document.createElement("div");
+      item.id = list.id + "-" + i;
+      item.setAttribute("role", "option");
+      item.setAttribute("aria-selected", "false");
+      const title = document.createElement("strong");
+      title.textContent = place.name;
+      const meta = document.createElement("small");
+      const distance = place.distance_m;
+      const detail = place.address && place.address !== place.name ? place.address : place.city;
+      const range = distance == null ? "" : distance < 1000 ? distance + " 公尺" :
+        (distance / 1000).toFixed(1) + " 公里";
+      meta.textContent = [place.category, detail, range].filter(Boolean).join(" · ");
+      item.append(title, meta);
+      item.onmousedown = event => event.preventDefault();
+      item.onclick = () => accept(i);
+      list.append(item);
+    });
+    list.hidden = !results.length;
+    input.setAttribute("aria-expanded", String(!list.hidden));
+    if (!list.hidden) list.scrollTop = 0;
+  }
+  function schedule() {
+    close();
+    const q = input.value.trim();
+    if (composing || !q) return;
+    timer = setTimeout(async () => {
+      const controller = new AbortController();
+      pending = controller;
+      status.textContent = "搜尋地點中…";
+      try {
+        const [lon, lat] = reference();
+        const query = new URLSearchParams({q, lon, lat, limit:8});
+        const data = await getJson("/api/places/search?" + query, {signal:controller.signal});
+        if (!controller.signal.aborted) render(data.results);
+      } catch {
+        if (!controller.signal.aborted) status.textContent = "查詢失敗，請重試或地圖選點";
+      }
+    }, 300);
+  }
+  input.disabled = false;
+  input.addEventListener("compositionstart", () => { composing = true; close(); });
+  input.addEventListener("compositionend", () => { composing = false; schedule(); });
+  input.addEventListener("input", () => { edit(); schedule(); });
+  input.addEventListener("focus", () => {
+    if (selected()) input.select();
+    else schedule();
+  });
+  input.addEventListener("blur", close);
+  input.addEventListener("keydown", event => {
+    if (composing || event.isComposing) return;
+    if (event.key === "Escape") { close(); return; }
+    if (!options.length) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      accept(Math.max(0, active));
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const count = options.length;
+      if (active >= 0) list.children[active].setAttribute("aria-selected", "false");
+      active = event.key === "ArrowDown" ? (active+1)%count : (active < 1 ? count-1 : active-1);
+      const item = list.children[active];
+      item.setAttribute("aria-selected", "true");
+      input.setAttribute("aria-activedescendant", item.id);
+      item.scrollIntoView({block:"nearest"});
+    }
+  });
+  return close;
+}
+
+// 只補站內與路網吸附點的示意線，不替缺失的步行或乘車路徑造線。
+function journeyStops(legs, start, end, layers = {}) {
+  const stops = new Map(), links = [];
+  const stations = layers.mrt_stations?.features ?? [];
+  const exits = layers.mrt_exits?.features ?? [];
+  const metro = leg => leg?.mode?.startsWith("捷運 ");
+  function dot(coordinates, radius, label = "", exit = false) {
+    if (!coordinates) return;
+    const key = coordinates.join(",");
+    const old = stops.get(key);
+    if (old) {
+      old.radius = Math.max(old.radius, radius);
+      if (!label || old.label) return;
+    }
+    stops.set(key, {coordinates, radius:old?.radius ?? radius, label, exit});
+  }
+  function link(a,b,limit=350) {
+    if (!a || !b) return;
+    const distance = trackSegmentLength(a,b);
+    if (distance > .01 && distance <= limit) links.push([a,b]);
+  }
+  function entrance(id, endpoint, station, pathPoint) {
+    const gate = id?.startsWith("mrt:")
+      ? exits.find(f => f.properties.id === id.slice(4))
+      : endpoint && exits.find(f => trackSegmentLength(endpoint,f.geometry.coordinates)<1);
+    if (!gate) return;
+    const p = gate.geometry.coordinates;
+    dot(p,14,gate.properties.exit_id,true);
+    link(station,p,600);
+    link(p,pathPoint,100);
+    return gate.properties.station;
+  }
+  dot(start,14);
+  dot(end,14);
+  legs.forEach((leg,i) => {
+    const prev = legs[i-1], next = legs[i+1];
+    const via = isViaStop(leg,next);
+    if (!metro(leg)) {
+      dot(leg.point,via ? 4 : 14);
+      if (leg.board && (!prev || !isViaStop(prev,leg))) dot(leg.board,14);
+      return;
+    }
+    const board = leg.board ?? prev?.point ?? start;
+    if (!prev || !isViaStop(prev,leg)) {
+      const name = entrance(prev?.destination_id, !prev && start, board, prev?.path.at(-1))
+        || stations.find(f => board && trackSegmentLength(f.geometry.coordinates,board)<1)?.properties.name
+        || prev?.name;
+      dot(board,14,name);
+      if (metro(prev)) link(prev.point,board);
+      else if (!prev?.destination_id) link(prev?.point,board,100);
+    }
+    dot(leg.point,via ? 6 : 14,leg.name);
+    if (leg.path.length >= 2) {
+      link(board,leg.path[0]);
+      link(leg.path.at(-1),leg.point);
+    }
+    if (!via) entrance(next?.origin_id, !next && end, leg.point, next?.path[0]);
+  });
+  return {stops:[...stops.values()],links};
+}
+
+function bindTrip(map, onSelect, vehicles = () => [], expandLayers, metroLayers = () => ({})) {
   const element = id => document.getElementById("trip-" + id);
   const picks = [element("start"), element("end")];
   const search = element("search"), clear = element("clear"), info = element("info");
   const arrived = element("arrived"), list = element("options");
+  // 表單保留使用者選定的原始座標，途中位置只用於繪圖與下一段重算。
   const points = [null, null], markers = [];
+  let progressPoint = null;
   const colors = ["#ff68bd", "#65e1ff", "#ffda78"];
   let picking = null, revision = 0, timer, routes = [], active = 0, epoch, busy = false;
   const offer = element("offer");
@@ -1177,7 +1333,7 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
       const point=result.position || here.point;
       const pos=projectToTrack(point,ridden.path);
       if (pos && pos.distanceAlong>1) remember([...ridden.path.slice(0,pos.nextVertex),pos.coordinate]);
-      points[0]=point;
+      progressPoint=point;
       epoch=Number.isFinite(stamp)?stamp:time;
       routes=[{...original,original:true,confirmed:true}];
       offer.hidden=true;
@@ -1193,7 +1349,7 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
           else {
             offer.hidden=false;
             showComparison();
-            element("directions").textContent=transferText(alternative,alight);
+            element("directions").textContent=transferText(displayRoute(alternative),alight);
           }
         }
       } else dismissed=null;
@@ -1222,6 +1378,9 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
   map.addLayer({ ...line, id: "journey-border", paint: { "line-color": "#14112b", "line-width": 10 } });
   map.addLayer({ ...line, id: "journey-line", layout: { ...line.layout, "line-sort-key": priority },
     paint: { "line-color": ["get", "color"], "line-width": ["case", ["==", priority, 1], 6, 4] } });
+  map.addSource("journey-links", {type:"geojson",data:EMPTY});
+  map.addLayer({id:"journey-links", source:"journey-links", type:"line",
+    paint:{"line-color":"#ffcf58","line-width":4,"line-dasharray":[2,1]}});
   map.addLayer({ id: "journey-stops", source: "journey", type: "circle",
     filter: ["==", "$type", "Point"], paint: { "circle-color": ["case",["has","transfer"],"#ffe169","#fff"], "circle-radius": ["get", "radius"],
       "circle-stroke-color": "#341633", "circle-stroke-width": 2 } });
@@ -1249,6 +1408,7 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
     const opacity = mapFirst ? .55 : 1;
     map.setPaintProperty?.("trip-dim", "background-opacity", show && !mapFirst ? .42 : 0);
     map.setPaintProperty?.("journey-line", "line-opacity", opacity);
+    map.setPaintProperty?.("journey-links", "line-opacity", opacity);
     map.setPaintProperty?.("journey-border", "line-opacity", mapFirst ? .24 : 1);
     map.setPaintProperty?.("journey-stops", "circle-opacity", opacity);
     map.setPaintProperty?.("journey-stops", "circle-stroke-opacity", opacity);
@@ -1267,15 +1427,45 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
   }
   const minutes = r => pendingOffer ? duration(r.seconds) : Math.ceil(r.seconds / 60) + " 分";
   const code = i => String.fromCharCode(65 + i);
+  // 用畫面像素避開圓圈與已排好的標籤，縮放後再計算，不移動實際站點。
+  const captions = [], circles = [];
+  function positionCaptions() {
+    if (!map.project || !circles.some(stop=>stop.label)) return;
+    const {clientWidth,clientHeight} = map.getContainer();
+    const occupied = circles.map(({coordinates,radius}) =>
+      ({...map.project(coordinates),w:radius+2,h:radius+2}));
+    for (const {marker,coordinates,offset} of captions) {
+      const p = map.project(coordinates), el = marker.getElement();
+      const w = el.offsetWidth/2+2, h = el.offsetHeight/2+1;
+      const dy = offset + Math.sign(offset)*h;
+      const dx = w + Math.abs(offset);
+      const choices = [[0,dy],[0,-dy],[dx,0],[-dx,0]];
+      for (let row=0; row<=3; row++) {
+        const y = Math.abs(dy)+row*2*h;
+        for (const x of [0,w/2,-w/2,w,-w,dx,-dx]) choices.push([x,-y],[x,y]);
+      }
+      const best = choices.find(([a,b]) => {
+        const x = p.x+a, y = p.y+b;
+        return x>=w && x<=clientWidth-w && y>=h && y<=clientHeight-h &&
+          !occupied.some(r=>Math.abs(x-r.x)<w+r.w && Math.abs(y-r.y)<h+r.h);
+      }) ?? choices[0];
+      marker.setOffset(best);
+      occupied.push({x:p.x+best[0],y:p.y+best[1],w,h});
+    }
+  }
+  map.on?.("moveend", positionCaptions);
   function draw(fit = false) {
     markers.splice(0).forEach(m => m.remove());
+    captions.length = circles.length = 0;
     const features = [], bounds = [];
     shade(routes.length > 0);
     function dot(coordinates, radius) {
       features.push({ type: "Feature", geometry: { type: "Point", coordinates }, properties: {radius} });
       bounds.push(coordinates);
     }
-    points.filter(Boolean).forEach(p => dot(p, 7));
+    const origin = progressPoint ?? points[0];
+    const links = [];
+    if (!routes.length) [origin, points[1]].filter(Boolean).forEach(p => dot(p, 14));
     let alt = 1;
     routes.forEach((route, i) => {
       const selected = Number(i === active), color = colors[selected ? 0 : alt++];
@@ -1286,7 +1476,23 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
           trail.push(...leg.path);
           bounds.push(...leg.path);
         }
-        if (selected) dot(leg.point, 4);
+      }
+      if (selected) {
+        const overlay = journeyStops(route.legs,origin,points[1],metroLayers());
+        for (const pair of overlay.links) links.push({type:"Feature", properties:{},
+          geometry:{type:"LineString",coordinates:pair}});
+        for (const stop of overlay.stops) {
+          dot(stop.coordinates,stop.radius);
+          circles.push(stop);
+          if (!stop.label) continue;
+          const label = document.createElement("span");
+          label.className = "journey-label" + (stop.exit ? " journey-exit" : "");
+          label.textContent = stop.label;
+          const marker = new window.maplibregl.Marker({element:label})
+            .setLngLat(stop.coordinates).addTo(map);
+          markers.push(marker);
+          captions.unshift({marker,coordinates:stop.coordinates,offset:stop.exit ? 18 : -stop.radius-4});
+        }
       }
       const badge = document.createElement("button");
       badge.type = "button";
@@ -1299,19 +1505,22 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
       const marker = new window.maplibregl.Marker({element:badge, offset:[0, (i - 1) * 32]})
         .setLngLat(anchor).addTo(map);
       markers.push(marker);
+      captions.push({marker,coordinates:anchor,offset:i===0 ? -18 : 18});
     });
+    positionCaptions();
     if (!offer.hidden && pendingOffer) {
       routes[1].legs.forEach((leg,i)=>{
         if (i===pendingOffer.alight-1 || (i>=pendingOffer.alight && routes[1].legs[i+1]?.ride_id!=null &&
           routes[1].legs[i+1].ride_id!==leg.ride_id)) {
           features.push({type:"Feature",geometry:{type:"Point",coordinates:leg.point},
-            properties:{transfer:true,radius:i===pendingOffer.alight-1?10:8}});
+            properties:{transfer:true,radius:14}});
         }
       });
     }
     map.getSource("trip-history").setData({type:"FeatureCollection",features:[...history]});
+    map.getSource("journey-links").setData({type:"FeatureCollection",features:links});
     map.getSource("journey").setData({ type: "FeatureCollection", features });
-    for (const id of ["trip-dim", "trip-history", "journey-border", "journey-line", "journey-stops"]) map.moveLayer(id);
+    for (const id of ["trip-dim", "trip-history", "journey-border", "journey-line", "journey-links", "journey-stops"]) map.moveLayer(id);
     if (fit && bounds.length) {
       const box = new window.maplibregl.LngLatBounds();
       bounds.forEach(p => box.extend(p));
@@ -1320,11 +1529,58 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
         top: Math.min(100,h*.28), bottom: Math.min(65,h*.19), left: 42, right: w < 600 ? 89 : 95 } });
     }
   }
+  const fields = [element("start-value"), element("end-value")];
+  const choices = [null, null];
+  const menus = [];
+  function closePlaces() {
+    menus.forEach(close => close());
+  }
+  const addresses = [element("start-address"), element("end-address")];
   function showEndpoints() {
     points.forEach((point, i) => {
-      element(i ? "end-value" : "start-value").value = point ? point.map(n => n.toFixed(5)).join(", ") : "";
+      const place = choices[i];
+      const address = place?.address || "";
+      addresses[i].textContent = address === place?.name ? "" : address;
+      if (!point) return;
+      fields[i].value = place ? place.name : point.map(n => n.toFixed(5)).join(", ");
+      fields[i].title = address || fields[i].value;
     });
   }
+  // 「目的地」只在顯示時替換。原路段名稱仍供方案比對及後端重新推薦。
+  function displayRoute(route) {
+    const last = route.legs.at(-1);
+    const name = choices[1]?.name;
+    if (!name || last?.mode !== "步行" || !["目的地", "終點"].includes(last.name)) return route;
+    return {...route, legs:[...route.legs.slice(0,-1), {...last, name}]};
+  }
+  fields.forEach((field, i) => {
+    if (!field.addEventListener) return;
+    const side = i ? "end" : "start";
+    function reference() {
+      if (i && points[0]) return points[0];
+      const center = map.getCenter();
+      return [center.lng, center.lat];
+    }
+    function edit() {
+      if (points[i]) {
+        points[i] = choices[i] = null;
+        reset();
+      }
+      field.title = "";
+      select(null);
+    }
+    function choosePlace(place) {
+      onSelect();
+      const point = [place.lon, place.lat];
+      points[i] = point;
+      choices[i] = place;
+      draw();
+      select(null);
+      map.easeTo({center:point, zoom:Math.max(map.getZoom?.() ?? 15, 15), duration:350});
+    }
+    menus.push(bindPlaceInput(field, element(side+"-results"), element(side+"-status"),
+                              reference, edit, choosePlace, () => points[i]));
+  });
   function select(index) {
     showEndpoints();
     picking = index;
@@ -1335,11 +1591,12 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
     });
     map.getCanvas().style.cursor = index === null ? "" : "crosshair";
     search.disabled = points.includes(null) || index !== null || busy;
-    clear.disabled = !points.some(Boolean) && index === null;
-    info.textContent = index === null ? (search.disabled ? "在地圖上選取起點與終點" : "按搜尋，以現在時間出發") :
+    clear.disabled = !fields.some(field => field.value) && index === null;
+    info.textContent = index === null ? (search.disabled ? "請從搜尋結果選擇地點，或在地圖上選點。" : "按搜尋，以現在時間出發") :
       "請點選地圖上的" + (index ? "終點" : "起點");
   }
   function reset(reason = "clear") {
+    closePlaces();
     background?.abort();
     background = null;
     partial = pinned = false;
@@ -1347,7 +1604,7 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
     controller?.abort();
     controller=null;
     pendingOffer=null;
-    if (reason === "clear") { history.length = 0; dismissed=null; }
+    if (reason === "clear") { progressPoint = null; history.length = 0; dismissed=null; }
     if (reason !== "advance") {
       mapFirst = false;
       cancelWatch?.();
@@ -1399,6 +1656,7 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
     const steps = element("steps");
     steps.replaceChildren();
     showEndpoints();
+    const displayLegs = displayRoute(current).legs;
     const countdowns = [];
     let number = 0;
     for (const [index, leg] of current.legs.entries()) {
@@ -1415,7 +1673,7 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
       const stamp = time.toLocaleTimeString("zh-TW", { hour12:false, hour:"2-digit", minute:"2-digit" });
       const warning = leg.missing ? "（缺路網）" : "";
       const render = eta => {
-        const text = stamp + "　" + stepInstruction(current.legs, index, via, detail + eta) + warning;
+        const text = stamp + "　" + stepInstruction(displayLegs, index, via, detail + eta) + warning;
         if (row.textContent !== text) row.textContent = text;
       };
       if (!via && /^(公車|捷運) /.test(leg.mode) && Number.isFinite(leg.end)) {
@@ -1433,7 +1691,7 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
       (current.missing ? "有 " + current.missing + " 段缺少路網，僅標站點。" : "");
     element("banner").hidden = false;
     arrived.disabled = busy;
-    const nextStop = "下一站 → " + current.legs[0].name;
+    const nextStop = "下一站 → " + displayLegs[0].name;
     const boardings = current.legs.filter((leg, i, legs) =>
       Number.isFinite(leg.depart) && (!i || !isViaStop(legs[i-1], leg)));
     function update() {
@@ -1536,7 +1794,13 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
     reset();
     select(picking === index ? null : index);
   });
-  clear.onclick = () => { points.fill(null); reset(); select(null); };
+  clear.onclick = () => {
+    points.fill(null);
+    choices.fill(null);
+    fields.forEach(field => { field.value = field.title = ""; });
+    reset();
+    select(null);
+  };
   search.onclick = () => { onSelect(); reset(); run(); };
   function arrive(index = 0) {
     if (busy || !routes.length) return;
@@ -1545,14 +1809,14 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
     const previous = {...route, legs:route.legs.slice(index)};
     const origin = [...reached.point];
     for (const leg of route.legs.slice(0,index+1)) remember(leg.path);
-    points[0] = origin;
+    progressPoint = origin;
     if (pendingOffer && index+1<pendingOffer.alight) {
       const passed=index+1;
       routes=routes.map(r=>({...r,legs:r.legs.slice(passed).map(l=>shiftLeg(l,-reached.end)),
         seconds:r.seconds-reached.end}));
       pendingOffer.alight-=passed;
       epoch=Date.now();
-      element("directions").textContent=transferText(routes[1],pendingOffer.alight);
+      element("directions").textContent=transferText(displayRoute(routes[1]),pendingOffer.alight);
       showComparison();
       choose(0);
       return;
@@ -1561,7 +1825,7 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
     reset(tail.length ? "advance" : "finish");
     select(null);
     if (!tail.length) {
-      info.textContent = "已抵達目的地。";
+      info.textContent = choices[1]?.name ? "已抵達「" + choices[1].name + "」。" : "已抵達目的地。";
       search.disabled = true;
       return;
     }
@@ -1574,12 +1838,15 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
   select(null);
   const pick = event => {
     if (picking === null) return false;
+    closePlaces();
+    choices[picking] = null;
     points[picking] = event.lngLat.toArray();
     draw();
     select(points.indexOf(null) === -1 ? null : points.indexOf(null));
     return true;
   };
   pick.cancel = () => { reset(); select(null); };
+  pick.refreshStations = () => { if (routes.length) draw(); };
   return pick;
 }
 
@@ -1985,7 +2252,6 @@ function startDashboard() {
         state.mapReady = true;
         ui["map-status"].textContent = "";
         paintMap();
-        loadMrtLayers(map);
         const pickTrip = bindTrip(map, () => {
           ui["map-status"].textContent = "";
         }, ride => {
@@ -1995,7 +2261,8 @@ function startDashboard() {
           }
           const elapsed = trainSnapshot.elapsed + (performance.now()-scheduleReceived)/1000;
           return trainPositions(trainSnapshot,elapsed).features.filter(f => f.properties.train_number);
-        }, expand);
+        }, expand, () => state.mrtLayers);
+        loadMrtLayers(map).then(pickTrip.refreshStations);
         map.on("click", event => {
           if (pickTrip(event)) return;
           clearSelectedBusRoute();
@@ -2057,7 +2324,7 @@ function startDashboard() {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { busInfoPanel, bindRoutePanel, bindLayerPanel, isViaStop, bindTrip, watchTrip, locateRide, fasterOption, bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures,
+  module.exports = { busInfoPanel, bindRoutePanel, bindLayerPanel, isViaStop, journeyStops, bindTrip, watchTrip, locateRide, fasterOption, bikeColor, corridorColor, scenarioFilter, replayUrl, replayTimestamp, visibleFeatures,
     bindPointLayers, bindMetroView, metroFitPadding, vehicleDetails, arrivalDetails, pointSourceData,
     addMapLayers, mapHits, updateMetroStationStyle, scheduleView, trainPositions, keepMissingTrains,
     prepareMetroTrainTracks, bindCrowdingEmbed, selectVehicleRoute, subscribeDashboard,

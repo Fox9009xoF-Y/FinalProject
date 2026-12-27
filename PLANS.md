@@ -299,3 +299,55 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 
 - [x] 2026-12-21 整合導航修正。先測實際六線雙向相鄰站的線形與站點銜接、斷軌不得補直線，公車資訊與地圖分開排列、關閉後恢復地圖及新按鍵「我到了，下一步」。依使用者新文案更新原按鍵斷言。執行完整 unittest、Node 測試與瀏覽器檢查。
   - 修正小南門線歸屬，利用本機 taipei-bbox.osm.pbf 的軌道補上永寧至頂埔、古亭站內缺口。保留來源與 way ID，無須重建路網。站點投影至最近同線軌道，分支端點與主線相差 3 公尺內可接續。公車資訊獨立於地圖，窄螢幕改上下排列。以驗證動態轉乘.cmd 開啟測試站，操作公車與綠線導航。正常使用時重新啟動啟動網站.cmd。
+
+- [x] 重寫 GitHub README。先用 Node 測試核對網站名稱、啟動指令、相依版本、導航操作、選配服務與文件連結，再改寫並重跑 Python、Node 測試。僅更新文件與驗證，不改網站。
+  - 依 README 建立 Python 3.12 虛擬環境，安裝 FastAPI、Uvicorn 後執行 launch_website.py。分列選配路網與權杖。驗證結果見 TEST.md，未變更執行程式。
+
+- [x] 地址搜尋第一步。唯讀分析全臺 PBF，以同檔雙北行政界統計店家、地標、門牌。先測分類、名稱、地址欄位、跨界與洞，再跑實檔、核算分母。只交付統計，不建立搜尋資料庫或修改網站。
+  - 首輪全臺暫存已停止，改為先組兩市行政界、逐筆判定與彙總。另核對門牌節點、裁切框外數量與 addr:full 去重，詳見 TEST.md。未進入建庫。
+  - 重現主統計：Python 3.12 安裝 osmium==4.4.0 shapely==2.1.2 numpy==2.2.6 後執行 python -B place_audit.py。本機用 $env:PYTHONPATH='.webcorner-deps\place-audit;C:\workspace\trip-deps'。回歸依 TEST.md 的 unittest 與 node --test 指令。
+
+- [x] 第二步，從同一份 PBF 和既有交通快照建立 data/places.sqlite3。先測行政界篩選、完整地址和結構欄位備援、台臺索引、ID 去重、同名異站、出口平均、失敗保留舊庫、分卷還原，再建庫、完整性核對與全套回歸。只推送 1227_Location_Search，不做 API 或介面。
+  - Windows 暫存目錄清理時出現 WinError 32。測試連線改用 closing 明確釋放檔案控制代碼，所有測試資料和斷言原樣保留。
+
+### 第二步資料庫使用方式
+
+在分支根目錄使用 Python 3.12。已有 data/places.sqlite3 可直接使用。新下載的專案可選擇以下一種方式。
+
+- 還原已建置的資料庫，執行 `python places_archive.py`。只需標準庫，會比對各分卷和還原檔的 SHA-256，若目的檔已存在會停止。
+- 重新建置，執行 `python -m pip install osmium==4.4.0 shapely==2.1.2 numpy==2.2.6`，將 ROUTING.md 所述全臺檔放在 data/taiwan-latest.osm.pbf，再執行 `python build_places.py`。使用同檔行政界、data/mrt_exits.csv、data/place_stations.csv。新庫通過 quick_check 才取代舊庫。需要重新封裝時使用 `python places_archive.py --pack`。
+- SQLite places 表內 kind 為 shop、landmark、address、mrt、bus、youbike。以 (kind,source_id) 識別，OSM 的 n、w、r 分別為節點、線、關係。物件同時有多種標籤時先取店家再取地標，仍保留地址，缺名稱和地址者不收。完整地址優先，缺少才組合市、區、路名或地名、門牌。不同 OSM ID 不因文字相同而合併。
+- 捷運採各站出口平均座標。公車與 YouBike 由 2026-12-24 16:12:50 +08:00 本機雙北交通快照的 bus_stops、youbike 擷取種類、原始 ID、名稱、經緯度。未含即時庫存與到站倒數。city 依行政界判定，界外交通站保留且 city 為 NULL。經緯度按 lon、lat 排列。
+- name_key、address_key、street_key 為 SQLite 虛擬欄位，將臺換成台、移除半形空白、英文字母轉小寫。可用等值或前綴範圍查詢，尚無模糊比對或排序 API。例 `SELECT name,city,lon,lat FROM places WHERE name_key='台北車站';`。metadata 記錄來源檔雜湊及快照時間。
+- OSM 資料 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，OSM 衍生資料依 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。交通站點沿用專案原始雙北交通及臺北捷運開放資料。還原與重建都不會啟動網站。
+  - [x] 補充檢查：完整地址含郵遞區號時，原文保留、索引可從市名開頭。非郵遞區號的路名數字須保留。
+  - address_key 另外略過台北市、新北市之前的數字與連字號。沿用首輪 PBF 實際擷取列，套用相同 write_db 重建並核對原始欄位。
+
+- [x] 第三步。GET /api/places/search，使用既有 SQLite 唯讀查詢。先測完整名稱、完整地址、名稱前綴、名稱包含、局部地址、台臺和空白、客戶端參考位置距離、雙北優先、同名異站、排序穩定、上限、錯誤處理及無庫不影響網站。回歸後跑實庫 HTTP、索引與還原驗證。只修改後端，不改前端或封裝庫。
+  - 在 create_app 註冊同步唯讀路由，放在靜態檔案之前。查詢依文字等級、可選直線距離、行政區、名稱長度與資料列 ID 排序。初版實庫測試發現部分門牌含里鄰。
+  - [x] 補測省略里鄰的門牌、不可跨區或誤中相似路名、完整號碼優先於樓層，以及查詢候選上限。
+
+### 第三步查詢方式
+
+- 沿用第二步資料庫。若缺少 data/places.sqlite3，先在根目錄執行 `python places_archive.py`。使用原有環境執行 `python launch_website.py`，可在 /docs 試用，或呼叫 `GET /api/places/search?q=星巴克&lon=121.517&lat=25.047&limit=8`。
+- q 為 1–100 字，拒絕全空白，limit 預設 8，可用 1–20。lon、lat 可同時省略。參數無效回 422，無資料回 200 及空 results，無法開庫回 503。唯讀連線在 FastAPI 同步路由執行，結束即關閉。
+- 排序依 name_exact、address_exact、station（捷運站名加站）、name_prefix、name_contains、address_partial。門牌以街路索引縮小範圍，核對指定的行政區與門牌，容許省略里鄰。每一等級內依參考點球面直線距離、雙北內優先、短顯示名稱與資料列序。沒有參考點時 distance_m 為 null。地址局部匹配每個索引範圍最多 512 筆，若截斷則 partial_window_limited 為 true，未保證廣域查詢涵蓋所有附近門牌。
+- results 的 id 由類別和原始 source_id 組合，保留同名不同站。kind、category 為分類代碼、中文標籤，name 無名稱時顯示地址，另回傳 city、address、lon、lat、distance_m 和 match。跨來源同一建物可有多筆。API 不加入前端或動態轉乘功能。
+
+- [x] 第四步。將起終點改為可輸入的搜尋框，接 GET /api/places/search，保留地圖選點。先測中文組字、300 ms 防抖、參考座標、過期請求、鍵盤與點選、清除、舊座標失效、錯誤與查無結果，再驗證實庫與瀏覽器桌面和窄螢幕。沿用原路線按鍵與地圖，不修改後端。
+  - 沿用第三步 FastAPI 與第二步資料庫，不需建置前端。若是乾淨下載，先執行 python places_archive.py，再以 python launch_website.py 啟動。輸入名稱或地址，等候 300 ms 後可點選候選，或按上下鍵及 Enter，Esc 收起。起點以地圖中心為距離參考，終點優先使用選定起點。選取後沿用既有地圖點圖層、搜尋與清除。編輯即取消該端座標與舊行程。Chrome 測出查無結果時提示消失會令選點按鈕移位，提示已改為固定在標題列，重驗一次點擊即可切回地圖。
+
+- [x] 靜態步行矩陣擴充至 121.38,24.95,121.65,25.25。沿用原三份 CSV、既有本機 Valhalla、1200 公尺有向半徑。先測邊界、跨界雙向、保留既有 NULL 和秒數、缺少的舊配對、重跑零呼叫、失敗保護及輸入異動。只在副本插入缺漏，原檔備份與新檔比對後切換。打包可還原的完整矩陣至 1227_Location_Search。
+  - 先以 python extend_walking_matrix.py --workers 4 複製原庫及補算，逐筆比對後備份並切換。沿用 places_archive.pack 將完整副本打包至 data/walking-archive，python extend_walking_matrix.py --restore 可從乾淨分支還原。舊矩陣仍可補查原界外捷運出口。重現見 ROUTING.md 第 5 節，驗證見 TEST.md。
+
+- [x] 5-1。整合起終點的名稱、地址、完整精度座標與既有行程。先測路線切換、轉乘站名、步行終點、途中位置重算、抵達與改選清除；用本機 HTTP 實庫驗證，不更動後端、轉乘演算法、入口選擇或資料庫。
+  - 保留選定的兩端座標及地點資訊，導航位置獨立繪圖，下一步以抵達點重算。使用者重新按搜尋則從表單原起點出發。地址可用且與名稱不同時顯示在欄位下方；手動編輯、地圖改選及清除移除失效地址。最後步行段、轉乘指示和抵達訊息使用目的地名稱，不改寫後端資料。
+  - 不需重建資料庫。沿用前述地點與步行矩陣，執行 python launch_website.py，重整頁面，選擇兩端後搜尋、切換路線、選擇該路線及我到了，下一步。逐項結果見 TEST.md。
+
+- [x] 修正淡水漁人碼頭步行誤搭渡輪。先測行程畫線、步行矩陣及捷運出口步行的渡輪排除與端點匹配，確認回傳含渡輪時不畫成步行。以本機 Valhalla 對照淡水站至兩個同名地點及碼頭跨岸路段，檢查既有矩陣，回歸原行程功能。
+  - 共用 backend/walk_policy.py，Valhalla 行人與輪椅路由排除 ferry 路段和端點吸附。行程畫線、捷運出口若仍含渡輪就捨棄，步行矩陣採相同避船選項。重新啟動原網站後重新查詢，無須重建圖資與資料庫。
+
+### 行程地圖站點與轉乘銜接
+- [x] 先以 node --test tests/metro_journey.test.mjs 驗證半徑 14、逐站名稱、原出口編號、站內換線與省略零距離步行。沒有路網線時不得自行跨區連線。
+- 前端以既有行程及捷運圖資繪製，保留搜尋及轉乘演算法。重跑 Node、Python、瀏覽器行程與 VERIFY.md。
+- [x] 行程地圖依同車續乘、上下車及出口 ID 繪點。以黃虛線標示站內示意連接，縮放結束重排站名。直接載入新版 app.js、style.css，無需重建資料庫。沿用 FastAPI 啟動流程，搜尋後切換、確認及清除路線。自動測試與實機限制詳見 TEST.md。
