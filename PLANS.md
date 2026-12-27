@@ -359,3 +359,7 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - 實庫稽核別名時，師大只有校區名稱，補測「師大」比對各校區並排除同前綴的系所。
 - [x] 使用網站 Python 環境執行 python -m pip install opencc-python-reimplemented==0.1.7，再用 python launch_website.py 重啟。無須重建資料庫。查詢先做 NFKC、空白、臺台、原文及 OpenCC 字形比對。支援路段數字及省略號字、15 組別名與校區。
 - [x] 一般比對無結果才查名稱索引，接受 3–32 個中英文字、單字差異，4 字起可比對近似前綴。match 新增 alias、fuzzy，前端顯示相近名稱並保留手動選取。回歸與實庫結果見 TEST.md。
+
+### 雙北地點別名擴充
+- [ ] 先測 PBF 同號異類物件、分號別名、舊名與英文名、品牌多分店、站點及學校簡稱、去重、精確及前綴搜尋、距離與上限、重建及缺庫或版本不合回退。執行 python -B -m unittest discover -s tests -p "test_place_aliases.py" -v。
+- 原庫唯讀，按同版 PBF 及雙北地點 ID 建立獨立 SQLite 表，驗證統計、API、瀏覽器與完整回歸。
