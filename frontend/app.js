@@ -1048,6 +1048,99 @@ async function progressiveTrip(path, query, signal, receive) {
   }
 }
 
+function bindPlaceInput(input, list, status, reference, edit, choose, selected) {
+  let timer, pending, composing = false, options = [], active = -1;
+  function close() {
+    clearTimeout(timer);
+    pending?.abort();
+    pending = null;
+    active = -1;
+    options = [];
+    list.hidden = true;
+    list.replaceChildren();
+    status.textContent = "";
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  }
+  function accept(i) {
+    const place = options[i];
+    if (!place) return;
+    close();
+    choose(place);
+  }
+  function render(results) {
+    options = results;
+    status.textContent = results.length ? "" : "查無地點，請換關鍵字或地圖選點";
+    results.forEach((place, i) => {
+      const item = document.createElement("div");
+      item.id = list.id + "-" + i;
+      item.setAttribute("role", "option");
+      item.setAttribute("aria-selected", "false");
+      const title = document.createElement("strong");
+      title.textContent = place.name;
+      const meta = document.createElement("small");
+      const distance = place.distance_m;
+      const detail = place.address && place.address !== place.name ? place.address : place.city;
+      const range = distance == null ? "" : distance < 1000 ? distance + " 公尺" :
+        (distance / 1000).toFixed(1) + " 公里";
+      meta.textContent = [place.category, detail, range].filter(Boolean).join(" · ");
+      item.append(title, meta);
+      item.onmousedown = event => event.preventDefault();
+      item.onclick = () => accept(i);
+      list.append(item);
+    });
+    list.hidden = !results.length;
+    input.setAttribute("aria-expanded", String(!list.hidden));
+    if (!list.hidden) list.scrollTop = 0;
+  }
+  function schedule() {
+    close();
+    const q = input.value.trim();
+    if (composing || !q) return;
+    timer = setTimeout(async () => {
+      const controller = new AbortController();
+      pending = controller;
+      status.textContent = "搜尋地點中…";
+      try {
+        const [lon, lat] = reference();
+        const query = new URLSearchParams({q, lon, lat, limit:8});
+        const data = await getJson("/api/places/search?" + query, {signal:controller.signal});
+        if (!controller.signal.aborted) render(data.results);
+      } catch {
+        if (!controller.signal.aborted) status.textContent = "查詢失敗，請重試或地圖選點";
+      }
+    }, 300);
+  }
+  input.disabled = false;
+  input.addEventListener("compositionstart", () => { composing = true; close(); });
+  input.addEventListener("compositionend", () => { composing = false; schedule(); });
+  input.addEventListener("input", () => { edit(); schedule(); });
+  input.addEventListener("focus", () => {
+    if (selected()) input.select();
+    else schedule();
+  });
+  input.addEventListener("blur", close);
+  input.addEventListener("keydown", event => {
+    if (composing || event.isComposing) return;
+    if (event.key === "Escape") { close(); return; }
+    if (!options.length) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      accept(Math.max(0, active));
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const count = options.length;
+      if (active >= 0) list.children[active].setAttribute("aria-selected", "false");
+      active = event.key === "ArrowDown" ? (active+1)%count : (active < 1 ? count-1 : active-1);
+      const item = list.children[active];
+      item.setAttribute("aria-selected", "true");
+      input.setAttribute("aria-activedescendant", item.id);
+      item.scrollIntoView({block:"nearest"});
+    }
+  });
+  return close;
+}
+
 function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
   const element = id => document.getElementById("trip-" + id);
   const picks = [element("start"), element("end")];
@@ -1320,11 +1413,48 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
         top: Math.min(100,h*.28), bottom: Math.min(65,h*.19), left: 42, right: w < 600 ? 89 : 95 } });
     }
   }
+  const fields = [element("start-value"), element("end-value")];
+  const choices = [null, null];
+  const menus = [];
+  function closePlaces() {
+    menus.forEach(close => close());
+  }
   function showEndpoints() {
     points.forEach((point, i) => {
-      element(i ? "end-value" : "start-value").value = point ? point.map(n => n.toFixed(5)).join(", ") : "";
+      if (!point) return;
+      const place = choices[i]?.point === point ? choices[i].place : null;
+      fields[i].value = place ? place.name : point.map(n => n.toFixed(5)).join(", ");
+      fields[i].title = place?.address || fields[i].value;
     });
   }
+  fields.forEach((field, i) => {
+    if (!field.addEventListener) return;
+    const side = i ? "end" : "start";
+    function reference() {
+      if (i && points[0]) return points[0];
+      const center = map.getCenter();
+      return [center.lng, center.lat];
+    }
+    function edit() {
+      if (points[i]) {
+        points[i] = choices[i] = null;
+        reset();
+      }
+      field.title = "";
+      select(null);
+    }
+    function choosePlace(place) {
+      onSelect();
+      const point = [place.lon, place.lat];
+      points[i] = point;
+      choices[i] = {point, place};
+      draw();
+      select(null);
+      map.easeTo({center:point, zoom:Math.max(map.getZoom?.() ?? 15, 15), duration:350});
+    }
+    menus.push(bindPlaceInput(field, element(side+"-results"), element(side+"-status"),
+                              reference, edit, choosePlace, () => points[i]));
+  });
   function select(index) {
     showEndpoints();
     picking = index;
@@ -1335,11 +1465,12 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
     });
     map.getCanvas().style.cursor = index === null ? "" : "crosshair";
     search.disabled = points.includes(null) || index !== null || busy;
-    clear.disabled = !points.some(Boolean) && index === null;
-    info.textContent = index === null ? (search.disabled ? "在地圖上選取起點與終點" : "按搜尋，以現在時間出發") :
+    clear.disabled = !fields.some(field => field.value) && index === null;
+    info.textContent = index === null ? (search.disabled ? "請從搜尋結果選擇地點，或在地圖上選點。" : "按搜尋，以現在時間出發") :
       "請點選地圖上的" + (index ? "終點" : "起點");
   }
   function reset(reason = "clear") {
+    closePlaces();
     background?.abort();
     background = null;
     partial = pinned = false;
@@ -1536,7 +1667,13 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
     reset();
     select(picking === index ? null : index);
   });
-  clear.onclick = () => { points.fill(null); reset(); select(null); };
+  clear.onclick = () => {
+    points.fill(null);
+    choices.fill(null);
+    fields.forEach(field => { field.value = field.title = ""; });
+    reset();
+    select(null);
+  };
   search.onclick = () => { onSelect(); reset(); run(); };
   function arrive(index = 0) {
     if (busy || !routes.length) return;
@@ -1574,6 +1711,8 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
   select(null);
   const pick = event => {
     if (picking === null) return false;
+    closePlaces();
+    choices[picking] = null;
     points[picking] = event.lngLat.toArray();
     draw();
     select(points.indexOf(null) === -1 ? null : points.indexOf(null));

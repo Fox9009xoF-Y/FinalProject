@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>雙北轉乘服務網站</title>
-  <link rel="stylesheet" href="./style.css?v=progress1">
+  <link rel="stylesheet" href="./style.css?v=places1">
   <script id="basemap-style" type="application/json"><!--BASEMAP_STYLE--></script>
-  <script defer src="./app.js?v=progress1"></script>
+  <script defer src="./app.js?v=places1"></script>
 </head>
 <body>
   <header class="top">
@@ -22,14 +22,26 @@
       <section aria-label="路線搜尋">
         <h2>最快路線</h2>
         <div class="trip-picks">
-          <label>起點 <input id="trip-start-value" placeholder="請在地圖選擇位置" readonly></label>
+          <div class="place-field">
+            <label for="trip-start-value">起點</label>
+            <input id="trip-start-value" role="combobox" aria-autocomplete="list" aria-controls="trip-start-results"
+                   aria-expanded="false" placeholder="搜尋地址、店家或車站" autocomplete="off" maxlength="100" disabled>
+            <div id="trip-start-status" role="status" class="place-status"></div>
+            <div id="trip-start-results" class="place-results" role="listbox" aria-label="起點搜尋結果" hidden></div>
+          </div>
           <button type="button" id="trip-start" disabled>在地圖選起點</button>
-          <label>終點 <input id="trip-end-value" placeholder="請在地圖選擇位置" readonly></label>
+          <div class="place-field">
+            <label for="trip-end-value">終點</label>
+            <input id="trip-end-value" role="combobox" aria-autocomplete="list" aria-controls="trip-end-results"
+                   aria-expanded="false" placeholder="搜尋地址、店家或車站" autocomplete="off" maxlength="100" disabled>
+            <div id="trip-end-status" role="status" class="place-status"></div>
+            <div id="trip-end-results" class="place-results" role="listbox" aria-label="終點搜尋結果" hidden></div>
+          </div>
           <button type="button" id="trip-end" disabled>在地圖選終點</button>
           <button id="trip-search" data-progress="/api/trip" class="primary" disabled>搜尋</button>
           <button id="trip-clear" disabled>清除</button>
         </div>
-        <p id="trip-info" class="muted" role="status">選擇起點或終點後，在地圖上點選位置。</p>
+        <p id="trip-info" class="muted" role="status">輸入地點名稱，或使用地圖選點。</p>
         <div id="trip-offer" hidden>
           <strong>轉乘時間比較</strong>
           <span id="trip-saving"></span>

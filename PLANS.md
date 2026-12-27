@@ -334,4 +334,5 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - 排序依 name_exact、address_exact、station（捷運站名加站）、name_prefix、name_contains、address_partial。門牌以街路索引縮小範圍，核對指定的行政區與門牌，容許省略里鄰。每一等級內依參考點球面直線距離、雙北內優先、短顯示名稱與資料列序。沒有參考點時 distance_m 為 null。地址局部匹配每個索引範圍最多 512 筆，若截斷則 partial_window_limited 為 true，未保證廣域查詢涵蓋所有附近門牌。
 - results 的 id 由類別和原始 source_id 組合，保留同名不同站。kind、category 為分類代碼、中文標籤，name 無名稱時顯示地址，另回傳 city、address、lon、lat、distance_m 和 match。跨來源同一建物可有多筆。API 不加入前端或動態轉乘功能。
 
-- [ ] 第四步。將起終點改為可輸入的搜尋框，接 GET /api/places/search，保留地圖選點。先測中文組字、300 ms 防抖、參考座標、過期請求、鍵盤與點選、清除、舊座標失效、錯誤與查無結果，再驗證實庫與瀏覽器桌面和窄螢幕。沿用原路線按鍵與地圖，不修改後端。
+- [x] 第四步。將起終點改為可輸入的搜尋框，接 GET /api/places/search，保留地圖選點。先測中文組字、300 ms 防抖、參考座標、過期請求、鍵盤與點選、清除、舊座標失效、錯誤與查無結果，再驗證實庫與瀏覽器桌面和窄螢幕。沿用原路線按鍵與地圖，不修改後端。
+  - 沿用第三步 FastAPI 與第二步資料庫，不需建置前端。若是乾淨下載，先執行 python places_archive.py，再以 python launch_website.py 啟動。輸入名稱或地址，等候 300 ms 後可點選候選，或按上下鍵及 Enter，Esc 收起。起點以地圖中心為距離參考，終點優先使用選定起點。選取後沿用既有地圖點圖層、搜尋與清除。編輯即取消該端座標與舊行程。Chrome 測出查無結果時提示消失會令選點按鈕移位，提示已改為固定在標題列，重驗一次點擊即可切回地圖。
