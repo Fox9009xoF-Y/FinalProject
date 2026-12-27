@@ -4,6 +4,7 @@ import argparse
 import asyncio
 from tempfile import NamedTemporaryFile
 from . import fetcher
+from .walk_policy import pedestrian_location, pedestrian_options
 from .trip import metres, LON_M_PER_DEGREE, LAT_M_PER_DEGREE
 import csv
 import hashlib
@@ -131,10 +132,10 @@ class ValhallaPedestrianMatrix:
         if not sources or not targets or len(sources) > self.batch_size or len(targets) > self.batch_size:
             raise ValueError("Valhalla 來源及目的地批次須各有 1 至批次大小筆")
         payload = {
-            "sources": [{"lon": point.lon, "lat": point.lat} for point in sources],
-            "targets": [{"lon": point.lon, "lat": point.lat} for point in targets],
+            "sources": [pedestrian_location(point.lon, point.lat) for point in sources],
+            "targets": [pedestrian_location(point.lon, point.lat) for point in targets],
             "costing": "pedestrian",
-            "costing_options": {"pedestrian": {"type": "foot"}},
+            "costing_options": pedestrian_options(),
             "units": "kilometers",
             "verbose": False,
         }

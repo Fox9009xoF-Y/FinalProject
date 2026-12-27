@@ -9,6 +9,7 @@ from heapq import heappop, heappush
 from itertools import count
 
 from . import routing_startup
+from .walk_policy import has_ferry, pedestrian_location, pedestrian_options
 from .journey import (_decode_polyline6, _best_route_part, _clip_line, _lines, _position_on_line,
                       _route_paths, _route_key, distance_m)
 
@@ -21,12 +22,18 @@ def _route_data(url, costing, start, end):
         raise ValueError("僅允許本機 Valhalla")
     payload = {"locations": [{"lon": x, "lat": y} for x, y in (start, end)],
                "costing": costing, "shape_format": "polyline6", "units": "kilometers"}
-    if costing == "bicycle":
+    if costing == "pedestrian":
+        payload["locations"] = [pedestrian_location(*p) for p in (start, end)]
+        payload["costing_options"] = pedestrian_options()
+    elif costing == "bicycle":
         payload["costing_options"] = {"bicycle": {"use_roads": 0.25, "use_hills": 0.2, "bicycle_type": "hybrid"}}
     req = Request(url.rstrip("/") + "/route", data=json.dumps(payload).encode(),
                   headers={"Content-Type": "application/json"})
     with urlopen(req, timeout=8) as response:
-        leg = json.load(response)["trip"]["legs"][0]
+        trip = json.load(response)["trip"]
+        if costing == "pedestrian" and has_ferry(trip):
+            raise ValueError("步行路線含渡輪")
+        leg = trip["legs"][0]
         shape = leg["shape"]
     points = _decode_polyline6(shape) if isinstance(shape, str) else shape["coordinates"]
     if (len(points) < 2 or

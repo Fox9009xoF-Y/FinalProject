@@ -11,6 +11,8 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+from backend.walk_policy import has_ferry, pedestrian_location, pedestrian_options
+
 TAIPEI = timezone(timedelta(hours=8), "Asia/Taipei")
 SERVICE_DAY_START = 4
 LARGE_STATIONS = {
@@ -281,11 +283,11 @@ class ValhallaWalkingRouter:
         self.timeout = timeout
 
     def __call__(self, origin, destination, *, accessible_only=False):
-        locations = [{"lon": lon, "lat": lat} for lon, lat in (coordinates(origin), coordinates(destination))]
+        locations = [pedestrian_location(*coordinates(p)) for p in (origin, destination)]
         payload = {
             "locations": locations,
             "costing": "pedestrian",
-            "costing_options": {"pedestrian": {"type": "wheelchair" if accessible_only else "foot"}},
+            "costing_options": pedestrian_options(accessible_only),
             "units": "kilometers",
         }
         request = Request(self.url, data=json.dumps(payload).encode(),
@@ -295,6 +297,8 @@ class ValhallaWalkingRouter:
                 trip = json.load(response)["trip"]
             if trip["units"] != "kilometers":
                 raise ValueError("步行路由距離單位應為公里")
+            if has_ferry(trip):
+                return None
             summary = trip["summary"]
             return Walk(quantity(summary["length"]) * 1000, quantity(summary["time"]))
         except HTTPError as error:
