@@ -76,3 +76,17 @@ class Ranking(unittest.TestCase):
             db.execute("UPDATE metadata SET value='different'")
             db.commit()
         self.assertFalse(any(p.get("branch") for p in self.query("好茶")))
+
+    def test_full_alias_and_branch_conflicts(self):
+        from build_place_details import write_details
+        rows = [
+            ("mrt","台大醫院","台大醫院","","","臺北市",121.505,25),
+            ("landmark","w88","國立臺灣大學","","","臺北市",121.54,25),
+        ]
+        rows += [("shop","s"+str(i),"好茶","臺北市中正區公園路8號","公園路","臺北市",x,25)
+                 for i,x in enumerate((121.5,121.5003,121.50031))]
+        write_db(self.path,rows,{"osm_time":"test"})
+        write_details(self.path,{"s1":("中正區","公園路店"),"s2":("中正區","商場店")})
+        self.assertEqual(self.query("台大",limit=1)[0]["source_id"],"w88")
+        self.assertEqual({p["branch"] for p in self.query("好茶")},{"公園路店","商場店"})
+        self.assertEqual(self.query("中正區好茶公園路店")[0]["source_id"],"s1")
