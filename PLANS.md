@@ -299,3 +299,12 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 
 - [x] 2026-12-21 整合導航修正。先測實際六線雙向相鄰站的線形與站點銜接、斷軌不得補直線，公車資訊與地圖分開排列、關閉後恢復地圖及新按鍵「我到了，下一步」。依使用者新文案更新原按鍵斷言。執行完整 unittest、Node 測試與瀏覽器檢查。
   - 修正小南門線歸屬，利用本機 taipei-bbox.osm.pbf 的軌道補上永寧至頂埔、古亭站內缺口。保留來源與 way ID，無須重建路網。站點投影至最近同線軌道，分支端點與主線相差 3 公尺內可接續。公車資訊獨立於地圖，窄螢幕改上下排列。以驗證動態轉乘.cmd 開啟測試站，操作公車與綠線導航。正常使用時重新啟動啟動網站.cmd。
+
+- [x] 重寫 GitHub README。先用 Node 測試核對網站名稱、啟動指令、相依版本、導航操作、選配服務與文件連結，再改寫並重跑 Python、Node 測試。僅更新文件與驗證，不改網站。
+  - 依 README 建立 Python 3.12 虛擬環境，安裝 FastAPI、Uvicorn 後執行 launch_website.py。分列選配路網與權杖。驗證結果見 TEST.md，未變更執行程式。
+
+- [x] 地址搜尋第一步。唯讀分析全臺 PBF，以同檔雙北行政界統計店家、地標、門牌。先測分類、名稱、地址欄位、跨界與洞，再跑實檔、核算分母。只交付統計，不建立搜尋資料庫或修改網站。
+  - 首輪全臺暫存已停止，改為先組兩市行政界、逐筆判定與彙總。另核對門牌節點、裁切框外數量與 addr:full 去重，詳見 TEST.md。未進入建庫。
+  - 重現主統計：Python 3.12 安裝 osmium==4.4.0 shapely==2.1.2 numpy==2.2.6 後執行 python -B place_audit.py。本機用 $env:PYTHONPATH='.webcorner-deps\place-audit;C:\workspace\trip-deps'。回歸依 TEST.md 的 unittest 與 node --test 指令。
+
+- [ ] 第二步，從同一份 PBF 和既有交通快照建立 data/places.sqlite3。先測行政界篩選、完整地址和結構欄位備援、台臺索引、ID 去重、同名異站、出口平均、失敗保留舊庫、分卷還原，再建庫、完整性核對與全套回歸。只推送 1227_Location_Search，不做 API 或介面。
