@@ -985,6 +985,69 @@ function bindLayerPanel(toggle, legend, mobile) {
   return expand;
 }
 
+// SSE 與輪詢都只讀同一個工作，斷線時不重新送出起終點。
+async function progressiveTrip(path, query, signal, receive) {
+  const {id} = await getJson(path + "?" + query, {method:"POST"});
+  const url = path + "/jobs/" + encodeURIComponent(id);
+  let version = 0, done = false;
+  const remove = () => { fetch(url, {method:"DELETE", keepalive:true}).catch(()=>{}); };
+  if (signal.aborted) { remove(); return; }
+  signal.addEventListener("abort", remove, {once:true});
+  function accept(frame) {
+    if (signal.aborted || frame.version <= version) return;
+    version = frame.version;
+    done = frame.done;
+    if (frame.detail) throw Error(frame.detail);
+    if (frame.options?.length) receive(frame);
+  }
+  try {
+    if (!window.location?.hostname.endsWith(".trycloudflare.com") && window.EventSource) {
+      await new Promise((resolve, reject) => {
+        let stream, timeout, closed = false;
+        function finish(error) {
+          if (closed) return;
+          closed = true;
+          clearTimeout(timeout);
+          stream?.close();
+          signal.removeEventListener("abort", fallback);
+          if (error) reject(error); else resolve();
+        }
+        const fallback = () => finish();
+        try { stream = new window.EventSource(url + "/events"); }
+        catch { fallback(); return; }
+        signal.addEventListener("abort", fallback, {once:true});
+        timeout = setTimeout(fallback, 4000);
+        stream.onerror = fallback;
+        stream.onmessage = event => {
+          if (closed) return;
+          clearTimeout(timeout);
+          timeout = setTimeout(fallback, 9000);
+          try {
+            accept(JSON.parse(event.data));
+            if (done) finish();
+          } catch (error) { finish(error); }
+        };
+      });
+    }
+    let failures = 0;
+    while (!done && !signal.aborted) {
+      let frame;
+      try {
+        frame = await getJson(url + "?after=" + version, {signal});
+        failures = 0;
+      } catch (error) {
+        if (signal.aborted || ++failures > 2) throw error;
+        await new Promise(resolve => setTimeout(resolve, 500 * failures));
+        continue;
+      }
+      accept(frame);
+    }
+  } finally {
+    signal.removeEventListener("abort", remove);
+    if (!signal.aborted) remove();
+  }
+}
+
 function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
   const element = id => document.getElementById("trip-" + id);
   const picks = [element("start"), element("end")];
@@ -994,6 +1057,20 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
   const colors = ["#ff68bd", "#65e1ff", "#ffda78"];
   let picking = null, revision = 0, timer, routes = [], active = 0, epoch, busy = false;
   const offer = element("offer");
+  const comparisonButtons = [element("skip"), element("switch")];
+  const notice = element("notice");
+  let background = null, partial = false, pinned = false, noticeTimer;
+  function hideNotice() {
+    if (noticeTimer) clearTimeout(noticeTimer);
+    notice.hidden = true;
+  }
+  function notifyShorter(seconds) {
+    hideNotice();
+    notice.textContent = "找到更短路線，預計可省 " + duration(seconds) + "。請在原路線選單或地圖查看。";
+    notice.hidden = false;
+    noticeTimer = setTimeout(hideNotice, 7500);
+    noticeTimer.unref?.();
+  }
   const confirm = element("confirm"), brightness = element("brightness");
   const history = [];
   let mapFirst = false;
@@ -1003,6 +1080,8 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
   }
   confirm.onclick = () => {
     if (busy || !routes.length) return;
+    pinned = true;
+    hideNotice();
     routes = [{...routes[active], confirmed:true}];
     offer.hidden = true;
     choose(0,true);
@@ -1041,6 +1120,8 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
   }
   function decide(index) {
     if (busy || !routes[index]) return;
+    pinned = true;
+    hideNotice();
     if (offer.hidden) {
       if (active !== index) locks.clear();
       choose(index);
@@ -1056,10 +1137,8 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
     info.textContent=invalid ? "轉乘時機或定位已變更，建議已失效，繼續原路線。" :
       index ? "已更換路線。" : "繼續原路線，已更新剩餘時間。";
   }
-  element("switch").onclick = () => { if (!offer.hidden) decide(1); };
-  element("skip").onclick = () => { if (!offer.hidden) decide(0); };
   async function recheck() {
-    if (busy || checking || !routes.length) return;
+    if (busy || partial || checking || !routes.length) return;
     const time=Date.now(), route=routes[active];
     const ride=tracked(route,(time-epoch)/1000);
     if (!ride) return;
@@ -1119,7 +1198,7 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
         }
       } else dismissed=null;
       choose(0,!offer.hidden);
-      if (!offer.hidden) offer.scrollIntoView?.({block:'nearest'});
+      if (!offer.hidden) notifyShorter(pendingOffer.saving);
       info.textContent=result.status || "已按最新交通資料更新。"+(result.estimated?"部分路段採站間或班表估算。":"");
     } catch (e) {
       if (selected===selection) {
@@ -1261,6 +1340,10 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
       "請點選地圖上的" + (index ? "終點" : "起點");
   }
   function reset(reason = "clear") {
+    background?.abort();
+    background = null;
+    partial = pinned = false;
+    hideNotice();
     controller?.abort();
     controller=null;
     pendingOffer=null;
@@ -1293,17 +1376,20 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
     if (!cancelWatch) cancelWatch = watchTrip(recheck);
     active = i;
     const current = routes[i];
-    confirm.hidden = !offer.hidden || (routes.length === 1 && current.confirmed === true);
+    confirm.hidden = !offer.hidden || current.confirmed === true;
     confirm.disabled = busy;
     list.replaceChildren();
     let alt = 1;
     routes.forEach((r, j) => {
-      const button = document.createElement("button");
+      const button = pendingOffer ? comparisonButtons[j] : document.createElement("button");
+      button.replaceChildren();
+      button.hidden = false;
       button.type = "button";
       button.setAttribute("aria-pressed", String(i === j));
       button.style.setProperty("--route-color", colors[i === j ? 0 : alt++]);
       const modes = [...new Set(r.legs.map(l => l.mode).filter(m => m !== "步行"))];
-      const title = routes.length === 1 && r.confirmed ? "導航中" : r.original ? "原路線" : routes[0].original ? "重新推薦" : j ? "替代路線" : "最快";
+      const title = r.confirmed ? "導航中" : r.original ? "原路線" : routes[0].original ? "重新推薦" :
+        j ? "替代路線" : partial ? "目前最快" : routes.some(other=>other.seconds<r.seconds) ? "推薦" : "最快";
       const heading = document.createElement("strong");
       heading.textContent = code(j) + "　" + title + " · " + minutes(r);
       button.append(heading, document.createTextNode(modes.join(" → ") || "全程步行"));
@@ -1339,13 +1425,17 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
       }
       steps.append(row);
     }
-    info.textContent = (routes.length === 1 && current.confirmed ? "已選擇此路線，導航中。" : routes[0].original && routes.length > 1 ? "可續走原路線，或切換至重新推薦的路線。" :
+    info.textContent = (partial ? "正在比較其他路線，可先選擇行程。" : "") +
+      (current.confirmed ? "已選擇此路線，導航中。" : routes[0].original && routes.length > 1 ? "可續走原路線，或切換至重新推薦的路線。" :
       "可選 " + routes.length + " 條路線，時間為估算。") +
       (current.degraded ? "步行資料不完整，部分時間依距離估算。" : "") +
+      (current.bike_estimated ? "自行車路網暫時無法核對，騎乘時間為估算。" : "") +
       (current.missing ? "有 " + current.missing + " 段缺少路網，僅標站點。" : "");
     element("banner").hidden = false;
     arrived.disabled = busy;
-    element("next").textContent = "下一站 → " + current.legs[0].name;
+    const nextStop = "下一站 → " + current.legs[0].name;
+    const boardings = current.legs.filter((leg, i, legs) =>
+      Number.isFinite(leg.depart) && (!i || !isViaStop(legs[i-1], leg)));
     function update() {
       if (!busy && current === routes[active]) {
         if (pendingOffer && expired()) { decide(0); return; }
@@ -1354,6 +1444,20 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
         if (reached >= 0) { arrive(reached); return; }
       }
       const nowMs = Date.now();
+      const elapsed = (nowMs - epoch) / 1000;
+      const boarding = boardings.find(leg => leg.depart > elapsed);
+      // 已過站的原路線以抵達時間重新估算，不能標為表定發車時間。
+      const waiting = !current.original && !current.refreshed && boarding?.mode.startsWith("捷運 ") &&
+        !currentRide(current, elapsed);
+      const firstRide = waiting && boarding === boardings[0];
+      const board = firstRide && current.station_board;
+      const nextDeparture = board && board.departures.find(t => t > elapsed);
+      const stationText = Number.isFinite(nextDeparture) ? " · " + board.name +
+        " 下一班表定 " + minutesAndSeconds(nextDeparture - elapsed) + "後發車" : "";
+      const planned = firstRide && current.boarding_station ? "行程從" + current.boarding_station + "搭 " : "";
+      const label = waiting ? nextStop + stationText + " · " + planned + boarding.mode + " 表定 " +
+        minutesAndSeconds(boarding.depart - elapsed) + "後發車" : nextStop;
+      if (element("next").textContent !== label) element("next").textContent = label;
       for (const stop of countdowns) {
         const remaining = Math.max(0, Math.ceil((stop.arrival - nowMs) / 1000));
         // 首次顯示實際秒數，之後只在跨過各站的五秒刻度時更新。
@@ -1378,22 +1482,50 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers) {
     info.textContent = previous ? "已抵達，正在重新計算…" : "正在比較各種路線…";
     const query = new URLSearchParams({lon:origin[0], lat:origin[1], to_lon:points[1][0],
       to_lat:points[1][1], departure:new Date(epoch).toISOString()});
-    try {
-      const trip = await getJson("/api/trip?" + query);
+    const key = r => JSON.stringify(r.legs.map(l=>[l.mode,l.name,l.point,l.depart,l.end]));
+    let shown = false, shortest = Infinity;
+    function display(trip) {
       if (revision !== request) return;
-      routes = previous ? remainingOptions(previous, trip.options) : trip.options;
+      const selected = shown && routes[active];
+      const next = previous ? remainingOptions(previous, trip.options) : trip.options.slice();
+      const best = Math.min(...next.map(row=>row.seconds));
+      let index = selected ? next.findIndex(r=>key(r)===key(selected)) : -1;
+      if (selected && pinned) {
+        if (index === -1) {
+          index = Math.min(2, next.length);
+          next[index] = selected;
+        } else if (selected.confirmed) next[index] = selected;
+      }
+      if (selected && best < shortest && best < selected.seconds) notifyShorter(selected.seconds - best);
+      shortest = Math.min(shortest, best);
+      if (selected && index < 0) locks.clear();
+      routes = next;
+      partial = trip.done === false;
+      busy = arrived.disabled = search.disabled = confirm.disabled = false;
       if (previous && !routes[0]?.original) locks.clear();
-      choose(0,true);
-      if (!previous && routes.length === 3 && window.matchMedia?.("(max-width: 730px)").matches) {
+      choose(Math.max(0,index),!shown);
+      shown = true;
+      if (!previous && !pinned && routes.length === 3 && window.matchMedia?.("(max-width: 730px)").matches) {
         document.getElementById("route-panel").scrollTop = 0;
+      }
+    }
+    try {
+      if (!previous && search.dataset?.progress) {
+        background = new AbortController();
+        await progressiveTrip(search.dataset.progress, query, background.signal, display);
+      } else {
+        display(await getJson("/api/trip?" + query));
       }
     } catch (error) {
       if (revision !== request) return;
-      if (previous) choose(0,true);
+      partial = false;
+      if (shown) choose(active);
+      else if (previous) choose(0,true);
       else { cancelWatch?.(); cancelWatch = null; }
-      info.textContent = (previous ? "已保留原路線。重算失敗，" : "") + error.message;
+      info.textContent = (shown ? "其餘方案搜尋中斷，保留已顯示的路線。" : previous ? "已保留原路線。重算失敗，" : "") + error.message;
     } finally {
       if (revision === request) {
+        background = null;
         busy = arrived.disabled = search.disabled = confirm.disabled = false;
         if (routes.length) position();
       }
