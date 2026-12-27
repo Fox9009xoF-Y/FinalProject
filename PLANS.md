@@ -361,6 +361,8 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - [x] 一般比對無結果才查名稱索引，接受 3–32 個中英文字、單字差異，4 字起可比對近似前綴。match 新增 alias、fuzzy，前端顯示相近名稱並保留手動選取。回歸與實庫結果見 TEST.md。
 
 ### 雙北地點別名擴充
-- [ ] 先測 PBF 同號異類物件、分號別名、舊名與英文名、品牌多分店、站點及學校簡稱、去重、精確及前綴搜尋、距離與上限、重建及缺庫或版本不合回退。執行 python -B -m unittest discover -s tests -p "test_place_aliases.py" -v。
+- [x] 先測 PBF 同號異類物件、分號別名、排除舊名與接受英文名、品牌多分店、站點及學校簡稱、去重、精確及前綴搜尋、距離與上限、重建及缺庫或版本不合回退。執行 python -B -m unittest discover -s tests -p "test_place_aliases.py" -v。
 - 原庫唯讀，按同版 PBF 及雙北地點 ID 建立獨立 SQLite 表，驗證統計、API、瀏覽器與完整回歸。
 - 使用者明確排除舊名。以排除 old_name、各語言與年代版本的測試取代本輪舊名展示案例。保留同詞現名、在地稱呼與括號不完整排除測試。
+- [x] 建庫環境 osmium 4.4.0，執行 python build_place_aliases.py。先核對來源 SHA-256，再以 OSM 類型與編號查雙北有名稱的地點，採現行標籤並剔除同物件的舊名，加入交通與學校簡稱。依正規化名稱及地點去重，檢查完成後替換 data/places.aliases.sqlite3。原庫無變更。
+- [x] 重啟 FastAPI 後自動讀取同版別名表。支援完整與兩字以上前綴比對，核對原始 ID、種類及座標。完成實庫、瀏覽器及回歸檢查，限制見 TEST.md。

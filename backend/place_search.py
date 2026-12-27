@@ -80,10 +80,34 @@ def metres(lon, lat, x, y):
     return 12742000 * asin(sqrt(min(1, a)))
 
 
-def tiers(db, original, seen):
+def alias_path(path):
+    return Path(path).with_suffix(".aliases.sqlite3")
+
+
+def attach_aliases(db, path):
+    side = alias_path(path)
+    if not side.is_file():
+        return False
+    try:
+        db.execute("ATTACH DATABASE ? AS extra", (side.resolve().as_uri()+"?mode=ro",))
+        db.execute("SELECT alias_key,place_id,place_kind,place_source,origin FROM extra.place_aliases LIMIT 0")
+        return (dict(db.execute("SELECT * FROM main.metadata")) ==
+                dict(db.execute("SELECT * FROM extra.metadata")))
+    except sqlite3.Error:
+        return False
+
+
+def tiers(db, original, seen, aliases=False):
     # 所有欄位與條件都由程式指定，查詢文字一律使用參數。
     def rows(where, *values):
         return db.execute(f"SELECT {FIELDS} FROM places WHERE {where}", values)
+
+    def by_alias(value, partial=False):
+        where = "alias_key>? AND alias_key<?" if partial else "alias_key=?"
+        args = (value, value+chr(0x10ffff)) if partial else (value,)
+        return db.execute(f"""SELECT {FIELDS} FROM extra.place_aliases CROSS JOIN main.places
+            WHERE {where} AND origin NOT GLOB 'old_name*'
+            AND id=place_id AND kind=place_kind AND source_id=place_source""", args)
 
     def prefix(column, value):
         # SQLite BINARY 排序下以區間查詢，百分號與底線皆為普通文字。
@@ -119,8 +143,12 @@ def tiers(db, original, seen):
             yield "alias", [rows("name_key>? AND name_key<? AND substr(name_key,-2)='校區'",
                                  target, target+chr(0x10ffff))]
 
+    if aliases:
+        yield "alias", [by_alias(value) for value in keys]
     yield "name_prefix", [rows("name_key>? AND name_key<?", value, value+chr(0x10ffff))
                           for value in keys]
+    if aliases:
+        yield "alias", [by_alias(value, True) for value in keys if len(value) >= 2]
     # 略過數百萬個空名稱，僅在有名的索引項中做包含比對。
     yield "name_contains", [rows("name_key>'' AND instr(name_key,?)>1", value) for value in keys]
 
@@ -166,7 +194,7 @@ def search(path, key, limit, lon, lat):
     with closing(sqlite3.connect(Path(path).resolve().as_uri()+"?mode=ro", uri=True,
                                  timeout=1)) as db:
         db.row_factory = sqlite3.Row
-        for match, cursors in tiers(db, key, seen):
+        for match, cursors in tiers(db, key, seen, attach_aliases(db, path)):
             candidates = []
             for cursor in cursors:
                 for i, row in enumerate(cursor):

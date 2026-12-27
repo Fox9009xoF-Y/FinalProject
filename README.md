@@ -28,6 +28,12 @@ python .\launch_website.py
 
 也可以直接在地圖上點選公車、站牌或 YouBike 站，查看路線、到站預估或可借車數與可還空位。按 **只看捷運** 可集中查看捷運路線、車站、出口與列車。底圖可切換 OpenFreeMap 深色向量圖、國土測繪中心通用電子地圖（EMAP）與正射影像（PHOTO2）。
 
+### 地點別名
+
+輸入 `Taipei Fine Arts Museum` 可找到臺北市立美術館。別名支援完整比對與兩字以上的前綴比對，選取時使用地點庫的原名與座標。資料來自 [OpenStreetMap 貢獻者](https://www.openstreetmap.org/copyright)（ODbL 1.0）與既有站點，排除 `old_name` 與其變體。
+
+已附 `data/places.aliases.sqlite3`。伺服器以唯讀方式載入同版本的別名表。缺檔或版本不符時仍可使用原搜尋。只有重新產生別名時才需要在原建庫環境安裝 `osmium==4.4.0`，備妥與地點庫相同的 `data/taiwan-latest.osm.pbf`，在根目錄執行 `python build_place_aliases.py`。腳本先核對 PBF 雜湊，完成檢查後替換別名檔。
+
 ## 即時資料與估算限制
 
 | 資訊 | 如何解讀 |
