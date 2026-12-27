@@ -374,3 +374,7 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - [x] 使用[臺北市政府民政局 CSV](https://data.taipei/api/dataset/b7c8e724-1e98-45ee-a0bd-f3840623ed97/resource/ce76ca0c-7f94-4935-ab47-1d2a41ca2abb/download)及[新北市政府民政局 CSV](https://data.ntpc.gov.tw/api/datasets/d7b568ab-3819-40c8-a6e7-a6b199443101/csv/file)，授權與還原說明見 README。新北區碼核對[市府區碼表](https://data.ntpc.gov.tw/datasets/AC110AF8-C847-43E5-B62C-7985E9E049F9)。來源雜湊與排除數保留於分卷 manifest。
 - [x] 安裝 pyproj 3.7.2，執行 python build_doors.py taipei.csv new_taipei.csv --base 原始地點庫.sqlite3。以編碼、行政區、路段巷弄與主附號比對，清除樓層及郵遞區號、里鄰，附號保留，無法辨識的地址與座標捨棄。同門牌採首筆有效座標。台北平面座標依與原庫重疊情形採 EPSG:3826，新北依 x_3826、y_3826，統一轉 EPSG:4326。
 - [x] 原始四卷與 metadata 保持不變。先還原至暫存檔檢查，再由 places_archive.upgrade 在副本套用補充檔，通過校驗後替換原庫。原始庫在本機 .webcorner-deps/doors62/places.before-6-2.sqlite3 備份。乾淨下載執行 python places_archive.py，原版執行 python places_archive.py --upgrade，已有新版不必再跑。測試詳見 TEST.md。
+
+### 6-3 搜尋排序、重複資料與同名分店
+- [ ] 先測名稱、距離、地點類型、行政區前後綴與跨區防護，合併同名同址的鄰近重複資料後才截取上限。不同門牌、樓層、站牌 ID、分店及距離明顯不同者保留。
+- [ ] 用同版 PBF 取得行政區及分店資料，測試缺表與版本不符回退、搜尋分店、候選與選取後的位置辨識。先跑 test_place_ranking.py 與 place_inputs.test.mjs，再跑實庫、瀏覽器與完整回歸。

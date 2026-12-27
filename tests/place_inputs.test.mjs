@@ -148,3 +148,17 @@ test("相近名稱有提示，點選前不自動改寫輸入或套用座標",asy
   assert.equal(start.value,"台北車站");
   assert.deepEqual(layers.journey[0].geometry.coordinates,[121.5,25]);
 });
+
+test("同名店家顯示分店與行政區，選取保留分店及原始座標",async t=>{
+  const {start,btn,run,calls,layers}=setup(t);
+  type(start,"好茶");run();
+  const shop={...row("好茶",121.5000123),kind:"shop",category:"店家",district:"中正區",branch:"公園店"};
+  calls[0].reply([shop,{...shop,branch:"車站店",lon:121.51}]);await tick();
+  const [one,two]=btn("start-results").children;
+  assert.match(one.children[0].textContent,/好茶.*公園店/);
+  assert.match(two.children[0].textContent,/車站店/);
+  assert.match(one.children[1].textContent,/中正區/);
+  one.onclick();
+  assert.match(start.value,/好茶.*公園店/);
+  assert.deepEqual(layers.journey[0].geometry.coordinates,[121.5000123,25]);
+});
