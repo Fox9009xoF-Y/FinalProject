@@ -28,6 +28,20 @@ python .\launch_website.py
 
 也可以直接在地圖上點選公車、站牌或 YouBike 站，查看路線、到站預估或可借車數與可還空位。按 **只看捷運** 可集中查看捷運路線、車站、出口與列車。底圖可切換 OpenFreeMap 深色向量圖、國土測繪中心通用電子地圖（EMAP）與正射影像（PHOTO2）。
 
+### 地點庫與政府門牌
+
+啟動網站前，請在專案根目錄選擇符合目前狀態的操作。使用 Python 3.12 即可，還原時不必連網。
+
+| 目前狀態 | 操作 |
+| --- | --- |
+| 尚無 `data/places.sqlite3` | 執行 `python places_archive.py`，還原時會自動補入門牌。 |
+| 使用原始 3,120,740 筆分卷還原的資料庫 | 先關閉網站，執行一次 `python places_archive.py --upgrade`。 |
+| 已升級或有自行修改的資料庫 | 不要重複升級。工具會拒絕與原始 SHA-256 不同的檔案。 |
+
+本版將 12,709 筆門牌附加至原庫，保留舊地點 ID、別名及座標。來源為臺北市政府民政局的[臺北市門牌位置數值資料](https://data.gov.tw/dataset/155472)與新北市政府民政局的[新北市門牌位置數值資料](https://data.gov.tw/dataset/168887)，兩者均採[政府資料開放授權條款第 1 版](https://data.gov.tw/licenses)。門牌補充檔依行政區與路段巷弄整併樓層、排除既有地址並轉換為 WGS84 經緯度，非政府原始檔。門牌點不保證是建築物的出入口。
+
+若要重建補充檔，另備原始未升級地點庫，執行 `python -m pip install pyproj==3.7.2`，下載兩市原始 CSV 後執行 `python build_doors.py taipei.csv new_taipei.csv --base 原始地點庫.sqlite3`。指令會寫入 `data/places-archive/doors.json.gz` 並更新分卷清單。各版 CSV 的 SHA-256 與計數記錄於 `manifest.json`，來源更新後數量可能改變。
+
 ### 地點別名
 
 輸入 `Taipei Fine Arts Museum` 可找到臺北市立美術館。別名支援完整比對與兩字以上的前綴比對，選取時使用地點庫的原名與座標。資料來自 [OpenStreetMap 貢獻者](https://www.openstreetmap.org/copyright)（ODbL 1.0）與既有站點，排除 `old_name` 與其變體。

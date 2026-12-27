@@ -368,6 +368,9 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - [x] 重啟 FastAPI 後自動讀取同版別名表。支援完整與兩字以上前綴比對，核對原始 ID、種類及座標。完成實庫、瀏覽器及回歸檢查，限制見 TEST.md。
 
 ### 6-2 雙北政府公開門牌
-- [ ] 雙市民政局 CSV 先測欄位與行政區、TWD97 轉 WGS84、里鄰郵遞區號與樓層去重、保留巷弄和附號、錯誤座標排除、地名式地址、既有店家地址與別名版本不變、分卷還原補入與重複升級拒絕、損毀保護、搜尋結果。
+- [x] 雙市民政局 CSV 先測欄位與行政區、TWD97 轉 WGS84、里鄰郵遞區號與樓層去重、保留巷弄和附號、錯誤座標排除、地名式地址、既有店家地址與別名版本不變、分卷還原補入與重複升級拒絕、損毀保護、搜尋結果。
 - 先跑 python -B -m unittest discover -s tests -p "test_build_doors.py" -v。以原庫唯讀比對，另存可驗證差額。實庫驗證通過才切換。完整回歸及驗收記錄於 TEST.md。
 - 首輪差額抽查發現新北拆字、括號造字、附號位置不同與臺北戶政機關描述。先補測同一門牌不同記法、排除機關備註，避免把這些列當成新增。
+- [x] 使用[臺北市政府民政局 CSV](https://data.taipei/api/dataset/b7c8e724-1e98-45ee-a0bd-f3840623ed97/resource/ce76ca0c-7f94-4935-ab47-1d2a41ca2abb/download)及[新北市政府民政局 CSV](https://data.ntpc.gov.tw/api/datasets/d7b568ab-3819-40c8-a6e7-a6b199443101/csv/file)，授權與還原說明見 README。新北區碼核對[市府區碼表](https://data.ntpc.gov.tw/datasets/AC110AF8-C847-43E5-B62C-7985E9E049F9)。來源雜湊與排除數保留於分卷 manifest。
+- [x] 安裝 pyproj 3.7.2，執行 python build_doors.py taipei.csv new_taipei.csv --base 原始地點庫.sqlite3。以編碼、行政區、路段巷弄與主附號比對，清除樓層及郵遞區號、里鄰，附號保留，無法辨識的地址與座標捨棄。同門牌採首筆有效座標。台北平面座標依與原庫重疊情形採 EPSG:3826，新北依 x_3826、y_3826，統一轉 EPSG:4326。
+- [x] 原始四卷與 metadata 保持不變。先還原至暫存檔檢查，再由 places_archive.upgrade 在副本套用補充檔，通過校驗後替換原庫。原始庫在本機 .webcorner-deps/doors62/places.before-6-2.sqlite3 備份。乾淨下載執行 python places_archive.py，原版執行 python places_archive.py --upgrade，已有新版不必再跑。測試詳見 TEST.md。
