@@ -162,3 +162,68 @@ test("同名店家顯示分店與行政區，選取保留分店及原始座標",
   assert.match(start.value,/好茶.*公園店/);
   assert.deepEqual(layers.journey[0].geometry.coordinates,[121.5000123,25]);
 });
+
+function storageFor(t,fail=false){
+  const old=globalThis.window, store=new Map();
+  globalThis.window={localStorage:{
+    getItem(k){if(fail)throw Error("storage blocked");return store.get(k)??null},
+    setItem(k,v){if(fail)throw Error("storage blocked");store.set(k,v)},
+    removeItem(k){store.delete(k)}
+  }};
+  t.after(()=>{if(old===undefined)delete globalThis.window;else globalThis.window=old});
+  return store;
+}
+test("只記已選地點，兩端共用並可重載、鍵盤選取及單獨清除紀錄",async t=>{
+  const store=storageFor(t);
+  const s=setup(t);
+  type(s.start,"星巴克");s.run();
+  s.calls[0].reply([{...row("星巴克",121.518123456),id:"shop:1",kind:"shop",branch:"許昌南陽門市",match:"fuzzy"}]);
+  await tick();
+  assert.equal(store.size,0);
+  s.btn("start-results").children[0].onclick();
+  assert.equal(store.size,1);
+  s.btn("clear").onclick();
+  const next=setup(t);
+  next.end.emit("focus");
+  assert.match(next.btn("end-status").textContent,/近期/);
+  const rows=next.btn("end-results").children;
+  assert.equal(rows.length,1);
+  assert.match(rows[0].children[0].textContent,/許昌南陽門市/);
+  assert.doesNotMatch(rows[0].children[1].textContent,/300 公尺|相近名稱/);
+  next.end.emit("keydown",{key:"ArrowDown"});next.end.emit("keydown",{key:"Enter"});
+  assert.deepEqual(next.map.view.center,[121.518123456,25]);
+  assert.equal(next.calls.length,0);
+  next.start.emit("focus");
+  next.btn("forget").onclick();
+  assert.equal(store.size,0);
+  assert.ok(next.btn("start-results").hidden);
+  assert.match(next.end.value,/許昌南陽門市/);
+});
+test("瀏覽器停用儲存時仍可在本頁保存八個近期地點，分店分開、重選移到首位",async t=>{
+  storageFor(t,true);
+  const s=setup(t);
+  for (const i of [0,1,2,3,4,5,6,7,8,2]) {
+    type(s.start,"分店"+s.calls.length);s.run();
+    s.calls.at(-1).reply([{...row("好茶",121.51+i/1000),id:"shop:"+i,branch:"第"+i+"店"}]);await tick();
+    s.btn("start-results").children[0].onclick();
+  }
+  s.end.emit("focus");
+  const items=s.btn("end-results").children;
+  assert.equal(items.length,8);
+  assert.match(items[0].children[0].textContent,/第2店/);
+  assert.match(items[1].children[0].textContent,/第8店/);
+  s.end.emit("keydown",{key:"Escape"});
+  assert.ok(s.btn("end-results").hidden);
+});
+test("重複查詢立即顯示，變更座標、逾時或失敗則重新查詢",async t=>{
+  const s=setup(t);let now=1000;t.mock.method(Date,"now",()=>now);
+  type(s.start,"淡水");s.run();s.calls[0].reply([row("淡水",121.44)]);await tick();
+  s.start.emit("blur");type(s.start,"淡水");
+  assert.equal(s.timers.size,0);assert.equal(s.btn("start-results").children.length,1);
+  s.map.getCenter=()=>({lng:121.521,lat:25.05});
+  type(s.start,"淡水");s.run();s.calls[1].reply([],false);await tick();
+  type(s.start,"淡水");s.run();s.calls[2].reply([row("淡水",121.44)]);await tick();
+  now+=31000;
+  type(s.start,"淡水");s.run();
+  assert.equal(s.calls.length,4);
+});
