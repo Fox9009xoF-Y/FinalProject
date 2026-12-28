@@ -1,7 +1,9 @@
 """唯讀查詢第二步建立的地點資料庫。"""
 from contextlib import closing
+from functools import lru_cache
 from math import asin, cos, log1p, radians, sin, sqrt
 from pathlib import Path
+from time import monotonic
 import re
 import sqlite3
 import unicodedata
@@ -110,7 +112,28 @@ def attach_details(db, path):
         return False
 
 
-def tiers(db, original, aliases, details, names_only=False):
+def database_version(path):
+    def stamp(file):
+        try:
+            stat = file.stat()
+        except FileNotFoundError:
+            return None
+        return stat.st_ino, stat.st_size, stat.st_mtime_ns
+    return stamp(path), stamp(Path(str(path)+"-wal"))
+
+
+@lru_cache(maxsize=2)
+def wide_names(path, version):
+    # 舊庫索引只折疊 ASCII 空格與臺台。每版只掃描一次全形名稱。
+    names = {}
+    with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro", uri=True, timeout=1)) as db:
+        for name, in db.execute(
+                "SELECT DISTINCT name_key FROM places WHERE name_key>'' AND name_key GLOB '*[！-～　]*'"):
+            names.setdefault(normalize(name), []).append(name)
+    return names
+
+
+def tiers(db, original, aliases, details, path, names_only=False):
     # 所有欄位與條件都由程式指定，查詢文字一律使用參數。
     def rows(where, *values):
         return db.execute(f"SELECT {FIELDS} FROM places WHERE {where}", values)
@@ -132,11 +155,9 @@ def tiers(db, original, aliases, details, names_only=False):
     for value in keys:
         yield "name_exact", [rows("name_key=?", value)]
 
-    # 舊庫只正規化 ASCII 空格與臺台。僅對含全形字的名稱再做 NFKC。
     if key.isascii() or re.search("[a-z0-9]", key):
-        wide = [name for name, in db.execute(
-            "SELECT DISTINCT name_key FROM places WHERE name_key>'' AND name_key GLOB '*[！-～　]*'")
-            if normalize(name) in keys]
+        index = wide_names(path, database_version(path))
+        wide = [name for value in keys for name in index.get(value, ())]
         if wide:
             yield "name_exact", (rows("name_key=?", name) for name in wide)
 
@@ -271,6 +292,7 @@ def duplicate_key(row, district):
 
 
 def search(path, key, limit, lon, lat):
+    path = Path(path)
     results = []
     truncated = False
     converted = traditional(key)
@@ -295,10 +317,10 @@ def search(path, key, limit, lon, lat):
                         if old is None or MATCH_POINTS[match] > MATCH_POINTS[old[1]]:
                             candidates[ident] = row, match, scoped
 
-        collect(tiers(db,key,aliases,details))
+        collect(tiers(db,key,aliases,details,path))
         scoped = bool(term and term != converted and not re.search(r"\d+號|[路街巷弄段號樓]\d*$",term))
         if scoped:
-            collect(tiers(db,term,aliases,details,names_only=True),True)
+            collect(tiers(db,term,aliases,details,path,names_only=True),True)
         if not candidates:
             for match, names in zip(("fuzzy","fuzzy_prefix"), fuzzy_names(db,term if scoped else converted)):
                 collect([(match, (db.execute(f"SELECT {FIELDS} FROM places WHERE name_key=?", (name,))
@@ -345,6 +367,14 @@ def search(path, key, limit, lon, lat):
 
 
 def register_place_search(app: FastAPI, path: Path):
+    path = Path(path).resolve()
+    sources = path, alias_path(path), path.with_suffix(".details.sqlite3")
+
+    # 每個應用獨立快取。位置保持原精度，避免套用其他起點的距離或分店。
+    @lru_cache(maxsize=256)
+    def cached(key, limit, lon, lat, versions, window):
+        return search(path, key, limit, lon, lat)
+
     @app.get("/api/places/search", summary="依名稱或地址搜尋雙北地點")
     def places(q: str = Query(min_length=1, max_length=100),
                limit: int = Query(8, ge=1, le=20),
@@ -358,6 +388,7 @@ def register_place_search(app: FastAPI, path: Path):
         if (lon is None) != (lat is None):
             raise HTTPException(422, "請同時提供 lon 和 lat")
         try:
-            return search(path, key, limit, lon, lat)
+            versions = tuple(database_version(file) for file in sources)
+            return cached(key, limit, lon, lat, versions, int(monotonic() // 300))
         except (sqlite3.Error, OSError):
             raise HTTPException(503, "地點資料庫無法使用，請確認已還原 places.sqlite3") from None

@@ -218,6 +218,10 @@ dd { margin: 0; }
   #mrt-status { overflow-wrap: anywhere; }
 }
 
+.trip-heading { display: flex; align-items: center; justify-content: space-between; min-height: 1.8rem; }
+#trip-forget { color: var(--muted); background: transparent; padding: .2rem .45rem;
+  font-size: .8rem; font-weight: 500; }
+#trip-forget:hover, #trip-forget:focus-visible { color: var(--accent); }
 .place-field { grid-column: 1 / -1; min-width: 0; position: relative; }
 .trip-picks .place-field label { display: flex; align-items: center; gap: .4rem; margin-bottom: .25rem; }
 .place-field label::before { content: ""; width: .55rem; height: .55rem; border-radius: 50%; background: var(--accent); }
