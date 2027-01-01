@@ -1048,7 +1048,65 @@ async function progressiveTrip(path, query, signal, receive) {
   }
 }
 
-function bindPlaceInput(input, list, status, reference, edit, choose, selected) {
+function placeTitle(place) {
+  return place.branch ? place.name + " · " + place.branch : place.name;
+}
+
+function placeDetail(place) {
+  if (place.address) return place.address === place.name ? "" : place.address;
+  const area = [place.city, place.district].filter(Boolean).join("");
+  if (place.kind === "shop" && !place.branch) {
+    return [area, place.lon.toFixed(5) + ", " + place.lat.toFixed(5)].filter(Boolean).join(" · ");
+  }
+  return area;
+}
+
+function placeMemory(forget, closeMenus) {
+  const key = "trip.recentPlaces.v1";
+  const cache = new Map();
+  let storage, recent = [];
+  try {
+    storage = window.localStorage;
+    const saved = JSON.parse(storage?.getItem(key) || "[]");
+    if (Array.isArray(saved)) recent = saved.filter(p =>
+      p && typeof p.id === "string" && typeof p.name === "string" &&
+      Number.isFinite(p.lon) && Number.isFinite(p.lat) &&
+      Math.abs(p.lon)<=180 && Math.abs(p.lat)<=90).slice(0,8);
+  } catch { /* 儲存遭封鎖或資料損毀時仍可使用本頁紀錄。 */ }
+  forget.hidden = !recent.length;
+  forget.onclick = () => {
+    closeMenus();
+    recent = [];
+    cache.clear();
+    forget.hidden = true;
+    try { storage?.removeItem(key); } catch { /* 僅清除記憶體。 */ }
+  };
+  return {
+    recent: () => recent,
+    remember(place) {
+      if (!place.id) return;
+      // 上次查詢的相對距離與錯字提示不屬於地點本身。
+      const {distance_m, match, ...entry} = place;
+      recent = [entry, ...recent.filter(p => p.id !== entry.id)].slice(0,8);
+      forget.hidden = false;
+      try { storage?.setItem(key, JSON.stringify(recent)); } catch { /* 本頁仍可選取。 */ }
+    },
+    read(query) {
+      const hit = cache.get(query);
+      if (!hit) return;
+      cache.delete(query);
+      if (Date.now() >= hit.expires) return;
+      cache.set(query, hit);
+      return hit.results;
+    },
+    save(query, results) {
+      cache.set(query, {results, expires:Date.now()+30000});
+      if (cache.size > 32) cache.delete(cache.keys().next().value);
+    }
+  };
+}
+
+function bindPlaceInput(input, list, status, reference, edit, choose, selected, memory) {
   let timer, pending, composing = false, options = [], active = -1;
   function close() {
     clearTimeout(timer);
@@ -1066,6 +1124,7 @@ function bindPlaceInput(input, list, status, reference, edit, choose, selected) 
     const place = options[i];
     if (!place) return;
     close();
+    memory.remember(place);
     choose(place);
   }
   function render(results) {
@@ -1077,13 +1136,14 @@ function bindPlaceInput(input, list, status, reference, edit, choose, selected) 
       item.setAttribute("role", "option");
       item.setAttribute("aria-selected", "false");
       const title = document.createElement("strong");
-      title.textContent = place.name;
+      title.textContent = placeTitle(place);
       const meta = document.createElement("small");
       const distance = place.distance_m;
-      const detail = place.address && place.address !== place.name ? place.address : place.city;
+      const detail = placeDetail(place);
       const range = distance == null ? "" : distance < 1000 ? distance + " 公尺" :
         (distance / 1000).toFixed(1) + " 公里";
-      meta.textContent = [place.category, detail, range].filter(Boolean).join(" · ");
+      const hint = place.match === "fuzzy" ? "相近名稱" : "";
+      meta.textContent = [hint, place.category, detail, range].filter(Boolean).join(" · ");
       item.append(title, meta);
       item.onmousedown = event => event.preventDefault();
       item.onclick = () => accept(i);
@@ -1096,16 +1156,35 @@ function bindPlaceInput(input, list, status, reference, edit, choose, selected) 
   function schedule() {
     close();
     const q = input.value.trim();
-    if (composing || !q) return;
+    if (composing) return;
+    if (!q) {
+      const recent = memory.recent();
+      if (recent.length) {
+        render(recent);
+        status.textContent = "近期搜尋";
+      }
+      return;
+    }
+    function queryString() {
+      const [lon, lat] = reference();
+      return new URLSearchParams({q, lon, lat, limit:8}).toString();
+    }
+    const cached = memory.read(queryString());
+    if (cached) {
+      render(cached);
+      return;
+    }
     timer = setTimeout(async () => {
       const controller = new AbortController();
       pending = controller;
       status.textContent = "搜尋地點中…";
       try {
-        const [lon, lat] = reference();
-        const query = new URLSearchParams({q, lon, lat, limit:8});
+        const query = queryString();
         const data = await getJson("/api/places/search?" + query, {signal:controller.signal});
-        if (!controller.signal.aborted) render(data.results);
+        if (!controller.signal.aborted) {
+          memory.save(query, data.results);
+          render(data.results);
+        }
       } catch {
         if (!controller.signal.aborted) status.textContent = "查詢失敗，請重試或地圖選點";
       }
@@ -1535,21 +1614,22 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers, metroLayers 
   function closePlaces() {
     menus.forEach(close => close());
   }
+  const memory = fields[0].addEventListener && placeMemory(element("forget"), closePlaces);
   const addresses = [element("start-address"), element("end-address")];
   function showEndpoints() {
     points.forEach((point, i) => {
       const place = choices[i];
-      const address = place?.address || "";
-      addresses[i].textContent = address === place?.name ? "" : address;
+      const address = place ? placeDetail(place) : "";
+      addresses[i].textContent = address;
       if (!point) return;
-      fields[i].value = place ? place.name : point.map(n => n.toFixed(5)).join(", ");
+      fields[i].value = place ? placeTitle(place) : point.map(n => n.toFixed(5)).join(", ");
       fields[i].title = address || fields[i].value;
     });
   }
   // 「目的地」只在顯示時替換。原路段名稱仍供方案比對及後端重新推薦。
   function displayRoute(route) {
     const last = route.legs.at(-1);
-    const name = choices[1]?.name;
+    const name = choices[1] && placeTitle(choices[1]);
     if (!name || last?.mode !== "步行" || !["目的地", "終點"].includes(last.name)) return route;
     return {...route, legs:[...route.legs.slice(0,-1), {...last, name}]};
   }
@@ -1579,7 +1659,7 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers, metroLayers 
       map.easeTo({center:point, zoom:Math.max(map.getZoom?.() ?? 15, 15), duration:350});
     }
     menus.push(bindPlaceInput(field, element(side+"-results"), element(side+"-status"),
-                              reference, edit, choosePlace, () => points[i]));
+                              reference, edit, choosePlace, () => points[i], memory));
   });
   function select(index) {
     showEndpoints();
@@ -1825,7 +1905,7 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers, metroLayers 
     reset(tail.length ? "advance" : "finish");
     select(null);
     if (!tail.length) {
-      info.textContent = choices[1]?.name ? "已抵達「" + choices[1].name + "」。" : "已抵達目的地。";
+      info.textContent = choices[1]?.name ? "已抵達「" + placeTitle(choices[1]) + "」。" : "已抵達目的地。";
       search.disabled = true;
       return;
     }
@@ -1835,6 +1915,8 @@ function bindTrip(map, onSelect, vehicles = () => [], expandLayers, metroLayers 
     run(previous,origin);
   }
   arrived.onclick = () => arrive();
+  // 初始圖層與未選取的表單同步，候選文字本身不代表選點。
+  draw();
   select(null);
   const pick = event => {
     if (picking === null) return false;

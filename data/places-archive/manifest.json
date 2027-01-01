@@ -5,5 +5,30 @@
     "92669a6082147d033d6a23c63a63f2e2d043d6139eb2405be13859fc3fc05fcf",
     "f21e13fb0db0c866ac7693425635bda02e7af177b781f703125528c917a2286a",
     "3850d101636688ea1a6da7a35941a001c1eafeaa5282f10d12118da0e2ba86d2"
-  ]
+  ],
+  "doors": {
+    "sha256": "1be9a151e869f14eacd14235e03420e25427a3f2ac58d91d73ac70a56fea94a0",
+    "count": 12709,
+    "sources": {
+      "63000": {
+        "rows": 1159286,
+        "existing": 249398,
+        "duplicates": 903923,
+        "added": 5960,
+        "invalid_address": 5,
+        "districts": 12,
+        "sha256": "d9f15cd5e77e19bd21dea5e87876fc140a48248b68c987ce565806effce42beb"
+      },
+      "65000": {
+        "rows": 1995591,
+        "existing": 470772,
+        "duplicates": 1515792,
+        "invalid_xy": 175,
+        "added": 6749,
+        "invalid_address": 2103,
+        "districts": 29,
+        "sha256": "4a2484528a61922ec0ea6d41f9039452d17a52c188c58f0d09ac49a7bfc16726"
+      }
+    }
+  }
 }

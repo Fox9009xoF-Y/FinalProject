@@ -351,3 +351,40 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - [x] 先以 node --test tests/metro_journey.test.mjs 驗證半徑 14、逐站名稱、原出口編號、站內換線與省略零距離步行。沒有路網線時不得自行跨區連線。
 - 前端以既有行程及捷運圖資繪製，保留搜尋及轉乘演算法。重跑 Node、Python、瀏覽器行程與 VERIFY.md。
 - [x] 行程地圖依同車續乘、上下車及出口 ID 繪點。以黃虛線標示站內示意連接，縮放結束重排站名。直接載入新版 app.js、style.css，無需重建資料庫。沿用 FastAPI 啟動流程，搜尋後切換、確認及清除路線。自動測試與實機限制詳見 TEST.md。
+
+### 6-1 搜尋容錯與模糊搜尋
+- [x] 既有 SQLite 唯讀，沿用 GET /api/places/search。先測簡體、臺台、空白、雙向全半形、簡稱、捷運站、部分名稱、中文數字段與不完整門牌。驗證單字替換、增刪、相鄰對調，保留距離、上限、原始資料與精確優先，拒絕跨區、錯號碼與萬用字元擴張。
+- 先跑 python -B -m unittest discover -s tests -p "test_place_tolerance.py" -v，再跑完整 Python 與 Node、實庫及瀏覽器驗證。只做 6-1。
+- 實庫輸入「台北車戰」時，較近的「臺北車站(忠孝)」排在完整名稱前。補測先排完整名稱的一字差異、再排近似前綴。下拉選單明示相近名稱，必須經使用者選取才帶入座標。
+- 實庫稽核別名時，師大只有校區名稱，補測「師大」比對各校區並排除同前綴的系所。
+- [x] 使用網站 Python 環境執行 python -m pip install opencc-python-reimplemented==0.1.7，再用 python launch_website.py 重啟。無須重建資料庫。查詢先做 NFKC、空白、臺台、原文及 OpenCC 字形比對。支援路段數字及省略號字、15 組別名與校區。
+- [x] 一般比對無結果才查名稱索引，接受 3–32 個中英文字、單字差異，4 字起可比對近似前綴。match 新增 alias、fuzzy，前端顯示相近名稱並保留手動選取。回歸與實庫結果見 TEST.md。
+
+### 雙北地點別名擴充
+- [x] 先測 PBF 同號異類物件、分號別名、排除舊名與接受英文名、品牌多分店、站點及學校簡稱、去重、精確及前綴搜尋、距離與上限、重建及缺庫或版本不合回退。執行 python -B -m unittest discover -s tests -p "test_place_aliases.py" -v。
+- 原庫唯讀，按同版 PBF 及雙北地點 ID 建立獨立 SQLite 表，驗證統計、API、瀏覽器與完整回歸。
+- 使用者明確排除舊名。以排除 old_name、各語言與年代版本的測試取代本輪舊名展示案例。保留同詞現名、在地稱呼與括號不完整排除測試。
+- [x] 建庫環境 osmium 4.4.0，執行 python build_place_aliases.py。先核對來源 SHA-256，再以 OSM 類型與編號查雙北有名稱的地點，採現行標籤並剔除同物件的舊名，加入交通與學校簡稱。依正規化名稱及地點去重，檢查完成後替換 data/places.aliases.sqlite3。原庫無變更。
+- [x] 重啟 FastAPI 後自動讀取同版別名表。支援完整與兩字以上前綴比對，核對原始 ID、種類及座標。完成實庫、瀏覽器及回歸檢查，限制見 TEST.md。
+
+### 6-2 雙北政府公開門牌
+- [x] 雙市民政局 CSV 先測欄位與行政區、TWD97 轉 WGS84、里鄰郵遞區號與樓層去重、保留巷弄和附號、錯誤座標排除、地名式地址、既有店家地址與別名版本不變、分卷還原補入與重複升級拒絕、損毀保護、搜尋結果。
+- 先跑 python -B -m unittest discover -s tests -p "test_build_doors.py" -v。以原庫唯讀比對，另存可驗證差額。實庫驗證通過才切換。完整回歸及驗收記錄於 TEST.md。
+- 首輪差額抽查發現新北拆字、括號造字、附號位置不同與臺北戶政機關描述。先補測同一門牌不同記法、排除機關備註，避免把這些列當成新增。
+- [x] 使用[臺北市政府民政局 CSV](https://data.taipei/api/dataset/b7c8e724-1e98-45ee-a0bd-f3840623ed97/resource/ce76ca0c-7f94-4935-ab47-1d2a41ca2abb/download)及[新北市政府民政局 CSV](https://data.ntpc.gov.tw/api/datasets/d7b568ab-3819-40c8-a6e7-a6b199443101/csv/file)，授權與還原說明見 README。新北區碼核對[市府區碼表](https://data.ntpc.gov.tw/datasets/AC110AF8-C847-43E5-B62C-7985E9E049F9)。來源雜湊與排除數保留於分卷 manifest。
+- [x] 安裝 pyproj 3.7.2，執行 python build_doors.py taipei.csv new_taipei.csv --base 原始地點庫.sqlite3。以編碼、行政區、路段巷弄與主附號比對，清除樓層及郵遞區號、里鄰，附號保留，無法辨識的地址與座標捨棄。同門牌採首筆有效座標。台北平面座標依與原庫重疊情形採 EPSG:3826，新北依 x_3826、y_3826，統一轉 EPSG:4326。
+- [x] 原始四卷與 metadata 保持不變。先還原至暫存檔檢查，再由 places_archive.upgrade 在副本套用補充檔，通過校驗後替換原庫。原始庫在本機 .webcorner-deps/doors62/places.before-6-2.sqlite3 備份。乾淨下載執行 python places_archive.py，原版執行 python places_archive.py --upgrade，已有新版不必再跑。測試詳見 TEST.md。
+
+### 6-3 搜尋排序、重複資料與同名分店
+- [x] 先測名稱、距離、地點類型、行政區前後綴與跨區防護，合併同名同址的鄰近重複資料後才截取上限。不同門牌、樓層、站牌 ID、分店及距離明顯不同者保留。
+- [x] 用同版 PBF 取得行政區及分店資料，測試缺表與版本不符回退、搜尋分店、候選與選取後的位置辨識。先跑 test_place_ranking.py 與 place_inputs.test.mjs，再跑實庫、瀏覽器與完整回歸。
+- 實庫回歸發現查「台大」時近處的名稱前綴會擠掉完整別名。補測常用完整簡稱的距離折減、含「路」字的分店，以及同址未標分店的資料不得吃掉兩個有明確分店名的候選。
+- [x] 使用既有建庫套件與 pyproj 3.7.2，執行 python build_place_details.py。核對 PBF 雜湊，使用雙北市界排除其他縣市同名區，空間配對 41 區及店家 branch 標籤。核對版本、地點 ID、類別及來源，補充檔缺少時保留原搜尋。
+- [x] 先彙整各類匹配，行政區前後綴查詢比對市區。按文字、類別與距離排序，完整簡稱限制距離折減。依同區、同名與同址等證據合併後截取上限。保留分店資訊至路線步驟，使用原座標。重啟 FastAPI 並重新整理前端即可。完整驗證見 TEST.md。
+
+### 6-4 近期搜尋與查詢快取
+- [x] 先驗證已選地點才進紀錄、起終點共用、重選去重、同名分店、精度、上限八筆、重新載入、清除及儲存受限回退。測試重複查詢即時呈現、座標、逾時、失敗重試與資料庫換版。
+- [x] 在 3,133,449 筆實庫比較相同 24 組首次及 72 次重查，記錄中位數、P95、上限與結果雜湊。執行 python benchmark_place_search.py、完整回歸及瀏覽器驗證。
+- [x] 起終點共用最近選取的 8 個地點，依 ID 去重，排除過去的距離及容錯提示。localStorage 不可用則保留本頁紀錄。空欄聚焦可重選，「清除近期紀錄」清除本頁快取及儲存的紀錄，保留行程。
+- [x] 按查詢與完整參考座標建立 32 組前端快取，30 秒後失效。FastAPI 每個應用 256 組 LRU，5 分鐘時段、主庫及別名和分店表檔案版本、筆數與座標分開查詢。全形名稱改按資料庫版本建立查找表。原庫、分店與別名表皆免重建，重啟 FastAPI 並重新整理頁面。
+- [x] 先後執行 python benchmark_place_search.py，比對結果 SHA-256。另以 --bulk 補測 128 組各 8 次。實測、版本、驗收限制見 TEST.md。
