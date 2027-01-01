@@ -366,11 +366,15 @@ class WalkingSearch:
             if isinstance(self.router, ValhallaPedestrianMatrix) and not routing_startup.available():
                 raise RuntimeError("本機路網尚未就緒")
             endpoint, outbound, _, _, group = task
-            if outbound:
-                return self.router([endpoint], group)[0]
-            return [r[0] for r in self.router(group, [endpoint])]
+            sources, targets = ([endpoint], group) if outbound else (group, [endpoint])
+            if isinstance(self.router, ValhallaPedestrianMatrix):
+                values, count = self.cache.station_times(self.router, sources, targets)
+            else:
+                values, count = self.router(sources, targets), len(group)
+            return (values[0] if outbound else [r[0] for r in values]), count
 
-        def accept(task, times):
+        def accept(task, result):
+            times, count = result
             endpoint, outbound, table, targets, group = task
             for p, t in zip(group, times):
                 if t is None:
@@ -382,7 +386,7 @@ class WalkingSearch:
                 for key in targets[p.id]:
                     if key not in table or table[key]["walk_seconds"] > t:
                         table[key] = edge
-            self.live_pairs += len(group)
+            self.live_pairs += count
 
         if batches:
             completed = 0

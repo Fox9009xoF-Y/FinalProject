@@ -47,7 +47,7 @@ def address_variant(key):
     return key
 
 
-def fuzzy_names(db, key):
+def fuzzy_names(index, key):
     # 三字以上才放寬一個字。數字、地址、標點均不得以錯字補猜。
     if not re.fullmatch(r"[a-z\u3400-\u9fff]{3,32}", key) or re.search(r"[區路街巷弄段號樓]$", key):
         return
@@ -64,10 +64,9 @@ def fuzzy_names(db, key):
             choices.add(left+right[0]+char+right[1:])
     pattern = re.compile("|".join(sorted(choices)))
     complete, prefixes = [], []
-    for (name,) in db.execute("""
-        SELECT DISTINCT name_key FROM places WHERE name_key>''
-        AND (instr(substr(name_key,1,3),?) OR instr(substr(name_key,1,3),?))
-    """, key[:2]):
+    for name in index.names:
+        if name.find(key[0], 0, 3) < 0 and name.find(key[1], 0, 3) < 0:
+            continue
         if pattern.fullmatch(name):
             complete.append(name)
         elif len(key) >= 4 and pattern.match(name):
@@ -122,18 +121,29 @@ def database_version(path):
     return stamp(path), stamp(Path(str(path)+"-wal"))
 
 
+class NameIndex:
+    """Keep only distinct nonempty names in memory. SQLite still owns all place rows."""
+    def __init__(self, db):
+        self.names = tuple(row[0] for row in db.execute(
+            "SELECT DISTINCT name_key FROM places WHERE name_key>'' ORDER BY name_key"))
+        wide = re.compile("[\uff01-\uff5e\u3000]")
+        self.wide = {}
+        for name in self.names:
+            if wide.search(name):
+                self.wide.setdefault(normalize(name), []).append(name)
+
+    def contains(self, value):
+        # Match SQL instr(name_key, value)>1, excluding exact and prefix hits.
+        return (name for name in self.names if value in name and not name.startswith(value))
+
+
 @lru_cache(maxsize=2)
-def wide_names(path, version):
-    # 舊庫索引只折疊 ASCII 空格與臺台。每版只掃描一次全形名稱。
-    names = {}
+def name_index(path, version):
     with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro", uri=True, timeout=1)) as db:
-        for name, in db.execute(
-                "SELECT DISTINCT name_key FROM places WHERE name_key>'' AND name_key GLOB '*[！-～　]*'"):
-            names.setdefault(normalize(name), []).append(name)
-    return names
+        return NameIndex(db)
 
 
-def tiers(db, original, aliases, details, path, names_only=False):
+def tiers(db, original, aliases, details, index, names_only=False):
     # 所有欄位與條件都由程式指定，查詢文字一律使用參數。
     def rows(where, *values):
         return db.execute(f"SELECT {FIELDS} FROM places WHERE {where}", values)
@@ -156,8 +166,7 @@ def tiers(db, original, aliases, details, path, names_only=False):
         yield "name_exact", [rows("name_key=?", value)]
 
     if key.isascii() or re.search("[a-z0-9]", key):
-        index = wide_names(path, database_version(path))
-        wide = [name for value in keys for name in index.get(value, ())]
+        wide = [name for value in keys for name in index.wide.get(value, ())]
         if wide:
             yield "name_exact", (rows("name_key=?", name) for name in wide)
 
@@ -192,7 +201,12 @@ def tiers(db, original, aliases, details, path, names_only=False):
     if aliases:
         yield "alias_prefix", [by_alias(value, True) for value in keys if len(value) >= 2]
     # 略過數百萬個空名稱，僅在有名的索引項中做包含比對。
-    yield "name_contains", [rows("name_key>'' AND instr(name_key,?)>1", value) for value in keys]
+    for value in keys:
+        matches = list(index.contains(value))
+        for i in range(0, len(matches), 500):
+            batch = matches[i:i+500]
+            params = ",".join("?" for _ in batch)
+            yield "name_contains", [rows(f"name_key IN ({params})", *batch)]
 
     if names_only:
         return
@@ -317,12 +331,13 @@ def search(path, key, limit, lon, lat):
                         if old is None or MATCH_POINTS[match] > MATCH_POINTS[old[1]]:
                             candidates[ident] = row, match, scoped
 
-        collect(tiers(db,key,aliases,details,path))
+        index = name_index(path, database_version(path))
+        collect(tiers(db,key,aliases,details,index))
         scoped = bool(term and term != converted and not re.search(r"\d+號|[路街巷弄段號樓]\d*$",term))
         if scoped:
-            collect(tiers(db,term,aliases,details,path,names_only=True),True)
+            collect(tiers(db,term,aliases,details,index,names_only=True),True)
         if not candidates:
-            for match, names in zip(("fuzzy","fuzzy_prefix"), fuzzy_names(db,term if scoped else converted)):
+            for match, names in zip(("fuzzy","fuzzy_prefix"), fuzzy_names(index,term if scoped else converted)):
                 collect([(match, (db.execute(f"SELECT {FIELDS} FROM places WHERE name_key=?", (name,))
                                   for name in names))], scoped)
 

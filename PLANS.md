@@ -390,4 +390,5 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - [x] 先後執行 python benchmark_place_search.py，比對結果 SHA-256。另以 --bulk 補測 128 組各 8 次。實測、版本、驗收限制見 TEST.md。
 
 ### 2027-01-01 雙分支合併後搜尋效能
-- [ ] 在合併提交上驗證名稱索引版本、全形與跨字界，捷運投影方向與隔離，步行批次失敗重試、方向及實際呼叫計數。先跑 test_search_speed.py 確認失敗，再實作。沿用現有 SQLite 及轉乘規則，無須重建資料。重跑 Python、Node 全套與 24／128 組地點、固定時間四組路線比對。
+- [x] 在合併提交上驗證名稱索引版本、全形與跨字界，捷運投影方向與隔離，步行批次失敗重試、方向及實際呼叫計數。先跑 test_search_speed.py 確認失敗，再實作。沿用現有 SQLite 及轉乘規則，無須重建資料。重跑 Python、Node 全套與 24／128 組地點、固定時間四組路線比對。
+- aa8d805 先提交失敗測試。依 SQLite 版本共用非空名稱、全形及容錯候選，依實際路軌與方向共用投影，完整步行批次沿用 600 秒與 1024 筆上限。保留班表、即時庫存和轉乘計算。使用 python benchmark_trip_search.py 重現離線路線測量。結果詳見 TEST.md。

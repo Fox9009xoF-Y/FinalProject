@@ -101,7 +101,22 @@ def transit_shape(paths, start, end, tolerance):
 
 
 def metro_shape(paths, start, end, tolerance):
-    paths = [p for p in paths if len(p) >= 2]
+    tracks = _freeze_tracks(paths)
+    return [list(point) for point in _metro_shape(tracks, tuple(start), tuple(end), tolerance)]
+
+
+def _freeze_tracks(paths):
+    return _shared_tracks(tuple(tuple(map(tuple, p)) for p in paths if len(p) >= 2))
+
+
+@lru_cache(maxsize=32)
+def _shared_tracks(tracks):
+    # Intern identical geometry so cached station pairs share a single track.
+    return tracks
+
+
+@lru_cache(maxsize=1024)
+def _metro_shape(paths, start, end, tolerance):
     if not paths:
         return []
     # 每站固定投影到最近軌道，避免上下游各自選中不同分段。
@@ -152,7 +167,7 @@ def metro_shape(paths, start, end, tolerance):
 
 
 def render_routes(routes, mrt, buses, router=road):
-    tracks = {f["id"]: _lines(f["geometry"]) for f in
+    tracks = {f["id"]: _freeze_tracks(_lines(f["geometry"])) for f in
               (mrt or {}).get("mrt_routes", {}).get("features", [])}
     bus_paths = _route_paths(buses)
     requests = {(leg["mode"], tuple(leg["path"][0]), tuple(leg["path"][-1]))
@@ -173,7 +188,8 @@ def render_routes(routes, mrt, buses, router=road):
                 continue
             for name, point, seconds in leg.get("via", [(leg["name"], end, leg["end"])]):
                 if mode.startswith("捷運 "):
-                    path = metro_shape(tracks.get(mode.split()[1], []), start, point, 350)
+                    track = tracks.get(mode.split()[1], ())
+                    path = [list(p) for p in _metro_shape(track, tuple(start), tuple(point), 350)]
                 elif mode.startswith("公車 "):
                     label = _route_key(mode[3:])
                     paths = [line for (city, key, direction), lines in bus_paths.items()
