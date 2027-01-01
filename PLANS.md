@@ -388,3 +388,6 @@ python import_mrt_travel_times.py $travelCsv.FullName 'data/mrt_travel_times.jso
 - [x] 起終點共用最近選取的 8 個地點，依 ID 去重，排除過去的距離及容錯提示。localStorage 不可用則保留本頁紀錄。空欄聚焦可重選，「清除近期紀錄」清除本頁快取及儲存的紀錄，保留行程。
 - [x] 按查詢與完整參考座標建立 32 組前端快取，30 秒後失效。FastAPI 每個應用 256 組 LRU，5 分鐘時段、主庫及別名和分店表檔案版本、筆數與座標分開查詢。全形名稱改按資料庫版本建立查找表。原庫、分店與別名表皆免重建，重啟 FastAPI 並重新整理頁面。
 - [x] 先後執行 python benchmark_place_search.py，比對結果 SHA-256。另以 --bulk 補測 128 組各 8 次。實測、版本、驗收限制見 TEST.md。
+
+### 2027-01-01 雙分支合併後搜尋效能
+- [ ] 在合併提交上驗證名稱索引版本、全形與跨字界，捷運投影方向與隔離，步行批次失敗重試、方向及實際呼叫計數。先跑 test_search_speed.py 確認失敗，再實作。沿用現有 SQLite 及轉乘規則，無須重建資料。重跑 Python、Node 全套與 24／128 組地點、固定時間四組路線比對。
